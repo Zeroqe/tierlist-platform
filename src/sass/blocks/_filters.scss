@@ -153,3 +153,76 @@
     border: 1px solid rgba(204, 255, 0, 0.25);
     border-radius: 4px;
 }
+
+/* Крупные заметные контролы и кнопки */
+.btn-hud {
+    padding: 0.65rem 1.15rem !important;
+    font-size: 0.85rem !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.04em;
+    border-radius: 8px !important;
+    min-height: 42px;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.filter-bar {
+    padding: 16px 18px !important;
+    gap: 16px !important;
+    border-radius: 12px !important;
+
+    &__genres {
+        gap: 8px !important;
+    }
+
+    &__controls {
+        gap: 10px !important;
+    }
+}
+
+.genre-chip {
+    padding: 8px 16px !important;
+    font-size: 14px !important;
+    font-weight: 600 !important;
+}
+
+.feed-search {
+    padding: 10px 14px;
+    font-size: 14px;
+    color: #fff;
+    background: #12141c;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 8px;
+    min-width: 280px;
+    min-height: 42px;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+
+    &::placeholder {
+        color: #8e929f;
+    }
+
+    &:focus {
+        outline: none;
+        border-color: #ccff00;
+        box-shadow: 0 0 0 3px rgba(204, 255, 0, 0.15);
+    }
+
+    @media (max-width: 640px) {
+        width: 100%;
+        min-width: 0;
+    }
+}
+
+.sort-control__select {
+    padding: 10px 14px !important;
+    font-size: 14px !important;
+    font-weight: 600;
+    border-radius: 8px !important;
+    min-height: 42px;
+    border-color: rgba(255, 255, 255, 0.22) !important;
+}
+
+.hud-card__footer {
+    font-size: 0.78rem !important;
+}

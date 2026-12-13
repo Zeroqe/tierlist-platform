@@ -32,11 +32,10 @@ let activeListState = null; // { list, items, votes, comments, selectedGenre }
 let draggedItemId = null;
 let boardCardSize = localStorage.getItem('tl_card_size') || 'L';
 
-// Состояние фильтров главной ленты
 const feedState = {
   category: 'ALL',
   search: '',
-  sort: 'newest' // 'newest' | 'top' | 'items'
+  sort: 'newest'
 };
 
 function escapeHtml(str) {
@@ -49,6 +48,14 @@ function escapeHtml(str) {
 
 function tr(enText, ruText) {
   return getLang() === 'ru' ? ruText : enText;
+}
+
+function formatCategory(cat) {
+  if (cat === 'Games') return t('catGames');
+  if (cat === 'Movies') return t('catMovies');
+  if (cat === 'TV Series') return t('catSeries');
+  if (cat === 'Other') return t('catOther');
+  return cat;
 }
 
 function openModal(html) {
@@ -73,14 +80,14 @@ function renderHeader() {
   const authHtml = currentUser
     ? `${
         myUsername
-          ? `<a href="#/u/${encodeURIComponent(myUsername)}" class="btn-hud" style="border-color:rgba(204,255,0,0.4); color:#ccff00;">@${escapeHtml(myUsername)}</a>`
-          : `<span style="font-size:13px; opacity:0.8;">${escapeHtml(currentUser.email)}</span>`
+          ? `<a href="#/u/${encodeURIComponent(myUsername)}" class="btn-hud" style="border-color:rgba(204,255,0,0.45); color:#ccff00;">@${escapeHtml(myUsername)}</a>`
+          : `<span style="font-size:14px; opacity:0.85;">${escapeHtml(currentUser.email)}</span>`
       }
        <button type="button" class="btn-hud" id="signOutBtn">${t('signOutBtn')}</button>`
     : `<button type="button" class="btn-hud" id="openAuthBtn">${t('signInBtn')}</button>`;
 
   headerControlsEl.innerHTML = `
-    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+    <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
       <div class="size-switch">
         <button type="button" class="size-switch__btn ${lang === 'en' ? 'is-active' : ''}" data-set-lang="en">EN</button>
         <button type="button" class="size-switch__btn ${lang === 'ru' ? 'is-active' : ''}" data-set-lang="ru">RU</button>
@@ -110,32 +117,32 @@ function renderHeader() {
 function openAuthModal(mode = 'signin') {
   const isSignUp = mode === 'signup';
   const inputStyle =
-    'padding:10px; border-radius:6px; background:#12141c; border:1px solid rgba(255,255,255,0.15); color:#fff;';
+    'padding:12px 14px; font-size:15px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff;';
 
   openModal(`
-    <h2 class="modal__title" style="margin-bottom:16px;">${isSignUp ? t('authTitleSignUp') : t('authTitleSignIn')}</h2>
-    <form id="authForm" style="display:flex; flex-direction:column; gap:12px;">
+    <h2 class="modal__title" style="margin-bottom:18px;">${isSignUp ? t('authTitleSignUp') : t('authTitleSignIn')}</h2>
+    <form id="authForm" style="display:flex; flex-direction:column; gap:14px;">
       ${
         isSignUp
-          ? `<label style="display:flex; flex-direction:column; gap:6px; font-size:13px;">
+          ? `<label style="display:flex; flex-direction:column; gap:6px; font-size:14px;">
                <span>${t('usernameLabel')}</span>
                <input type="text" name="username" required minlength="3" placeholder="zeroqe" style="${inputStyle}" />
              </label>`
           : ''
       }
-      <label style="display:flex; flex-direction:column; gap:6px; font-size:13px;">
+      <label style="display:flex; flex-direction:column; gap:6px; font-size:14px;">
         <span>${t('emailLabel')}</span>
         <input type="email" name="email" required placeholder="you@example.com" style="${inputStyle}" />
       </label>
-      <label style="display:flex; flex-direction:column; gap:6px; font-size:13px;">
+      <label style="display:flex; flex-direction:column; gap:6px; font-size:14px;">
         <span>${t('passwordLabel')}</span>
         <input type="password" name="password" required minlength="6" placeholder="••••••" style="${inputStyle}" />
       </label>
-      <div id="authError" style="color:#ff5c5c; font-size:13px;"></div>
+      <div id="authError" style="color:#ff5c5c; font-size:14px;"></div>
       <button type="submit" class="btn-hud" style="justify-content:center; margin-top:4px;">
         ${isSignUp ? t('submitSignUp') : t('submitSignIn')}
       </button>
-      <button type="button" id="switchAuthMode" style="background:none; border:none; color:#ccff00; cursor:pointer; font-size:13px; text-align:left; padding:4px 0;">
+      <button type="button" id="switchAuthMode" style="background:none; border:none; color:#ccff00; cursor:pointer; font-size:14px; text-align:left; padding:4px 0;">
         ${isSignUp ? t('switchToSignIn') : t('switchToSignUp')}
       </button>
     </form>
@@ -172,16 +179,16 @@ function openCreateTierlistModal() {
     return;
   }
   const inputStyle =
-    'padding:10px; border-radius:6px; background:#12141c; border:1px solid rgba(255,255,255,0.15); color:#fff;';
+    'padding:12px 14px; font-size:15px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff;';
 
   openModal(`
-    <h2 class="modal__title" style="margin-bottom:16px;">${t('createModalTitle')}</h2>
-    <form id="createListForm" style="display:flex; flex-direction:column; gap:12px;">
-      <label style="display:flex; flex-direction:column; gap:6px; font-size:13px;">
+    <h2 class="modal__title" style="margin-bottom:18px;">${t('createModalTitle')}</h2>
+    <form id="createListForm" style="display:flex; flex-direction:column; gap:14px;">
+      <label style="display:flex; flex-direction:column; gap:6px; font-size:14px;">
         <span>${t('listTitleLabel')}</span>
         <input type="text" name="title" required maxlength="80" style="${inputStyle}" />
       </label>
-      <label style="display:flex; flex-direction:column; gap:6px; font-size:13px;">
+      <label style="display:flex; flex-direction:column; gap:6px; font-size:14px;">
         <span>${t('categoryLabel')}</span>
         <select name="category" style="${inputStyle}">
           <option value="Games">${t('catGames')}</option>
@@ -190,8 +197,8 @@ function openCreateTierlistModal() {
           <option value="Other">${t('catOther')}</option>
         </select>
       </label>
-      <div id="createError" style="color:#ff5c5c; font-size:13px;"></div>
-      <div style="display:flex; gap:10px; margin-top:4px;">
+      <div id="createError" style="color:#ff5c5c; font-size:14px;"></div>
+      <div style="display:flex; gap:12px; margin-top:4px;">
         <button type="submit" class="btn-hud">${t('createSubmit')}</button>
         <button type="button" class="btn-hud" data-close-modal>${t('cancel')}</button>
       </div>
@@ -216,7 +223,7 @@ function openCreateTierlistModal() {
   });
 }
 
-/* ---------- РЕНДЕР КАРТОЧЕК СПИСКОВ (ОБЩИЙ ДЛЯ ЛЕНТЫ И ПРОФИЛЯ) ---------- */
+/* ---------- РЕНДЕР КАРТОЧЕК СПИСКОВ ---------- */
 function buildTierlistCardsHtml(lists) {
   return lists
     .map((list, idx) => {
@@ -232,7 +239,7 @@ function buildTierlistCardsHtml(lists) {
           <div>
             <div class="hud-card__top">
               <span class="hud-card__num">#${num}</span>
-              <span class="hud-card__meta">${escapeHtml(list.category)}</span>
+              <span class="hud-card__meta">${escapeHtml(formatCategory(list.category))}</span>
             </div>
             <h2 class="hud-card__title">${escapeHtml(list.title)}</h2>
           </div>
@@ -272,19 +279,10 @@ async function renderFeedView() {
       </div>
     </div>
 
-    <div class="filter-bar" style="margin-bottom:18px;">
+    <div class="filter-bar" style="margin-bottom:20px;">
       <div class="filter-bar__genres" id="feedCategoryTabs">
         ${CATEGORIES.map((cat) => {
-          const label =
-            cat === 'ALL'
-              ? tr('All', 'Все')
-              : cat === 'Games'
-                ? t('catGames')
-                : cat === 'Movies'
-                  ? t('catMovies')
-                  : cat === 'TV Series'
-                    ? t('catSeries')
-                    : t('catOther');
+          const label = cat === 'ALL' ? tr('All', 'Все') : formatCategory(cat);
           return `<button type="button" class="genre-chip ${feedState.category === cat ? 'is-active' : ''}" data-feed-cat="${cat}">${escapeHtml(label)}</button>`;
         }).join('')}
       </div>
@@ -292,9 +290,9 @@ async function renderFeedView() {
         <input
           type="search"
           id="feedSearchInput"
+          class="feed-search"
           value="${escapeHtml(feedState.search)}"
-          placeholder="${tr('Search lists or authors...', 'Поиск по названию или автору...')}"
-          style="padding:6px 11px; font-size:12px; color:#fff; background:#12141c; border:1px solid rgba(255,255,255,0.15); border-radius:6px; min-width:190px;"
+          placeholder="${tr('Search by title or author...', 'Поиск по названию или автору...')}"
         />
         <select id="feedSortSelect" class="sort-control__select">
           <option value="newest" ${feedState.sort === 'newest' ? 'selected' : ''}>${tr('Newest', 'Сначала новые')}</option>
@@ -465,40 +463,40 @@ function openItemEditorModal(existingItem = null) {
     : 'Games';
 
   const inputStyle =
-    'padding:10px; border-radius:6px; background:#12141c; border:1px solid rgba(255,255,255,0.15); color:#fff; width:100%;';
+    'padding:12px 14px; font-size:14px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff; width:100%;';
 
   openModal(`
-    <h2 class="modal__title" style="margin-bottom:14px;">${existingItem ? t('itemModalEdit') : t('itemModalAdd')}</h2>
+    <h2 class="modal__title" style="margin-bottom:16px;">${existingItem ? t('itemModalEdit') : t('itemModalAdd')}</h2>
 
     ${
       !existingItem
-        ? `<div style="margin-bottom:14px; padding:10px; border-radius:8px; background:rgba(204,255,0,0.05); border:1px solid rgba(204,255,0,0.25);">
-             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
-               <span style="font-size:12px; color:#ccff00; font-weight:600;">
+        ? `<div style="margin-bottom:16px; padding:12px; border-radius:10px; background:rgba(204,255,0,0.06); border:1px solid rgba(204,255,0,0.3);">
+             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+               <span style="font-size:13px; color:#ccff00; font-weight:700;">
                  ⚡ ${tr('Auto-Fill Cover & Genres', 'Автопоиск обложки и жанров')}
                </span>
-               <select id="mediaSearchSource" style="padding:4px 8px; font-size:12px; border-radius:5px; background:#12141c; border:1px solid rgba(204,255,0,0.35); color:#ccff00;">
+               <select id="mediaSearchSource" style="padding:6px 10px; font-size:13px; font-weight:600; border-radius:6px; background:#12141c; border:1px solid rgba(204,255,0,0.4); color:#ccff00;">
                  <option value="Games" ${defaultSearchSource === 'Games' ? 'selected' : ''}>${t('catGames')}</option>
                  <option value="Movies" ${defaultSearchSource === 'Movies' ? 'selected' : ''}>${t('catMovies')}</option>
                  <option value="TV Series" ${defaultSearchSource === 'TV Series' ? 'selected' : ''}>${t('catSeries')}</option>
                </select>
              </div>
-             <div style="display:flex; gap:8px;">
+             <div style="display:flex; gap:10px;">
                <input type="text" id="mediaSearchInput" placeholder="${tr('Type title (game, movie, series)...', 'Введите название игры, фильма или сериала...')}" style="${inputStyle}" />
-               <button type="button" class="btn-hud" id="mediaSearchBtn">${tr('Search', 'Найти')}</button>
+               <button type="button" class="btn-hud" id="mediaSearchBtn" style="flex-shrink:0;">${tr('Search', 'Найти')}</button>
              </div>
-             <div id="mediaSearchResults" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:8px;"></div>
+             <div id="mediaSearchResults" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:10px;"></div>
            </div>`
         : ''
     }
 
-    <form id="itemEditorForm" style="display:flex; flex-direction:column; gap:10px;">
+    <form id="itemEditorForm" style="display:flex; flex-direction:column; gap:12px;">
       <div style="display:grid; grid-template-columns: 1fr 110px; gap:10px;">
-        <label style="display:flex; flex-direction:column; gap:4px; font-size:13px;">
+        <label style="display:flex; flex-direction:column; gap:5px; font-size:14px;">
           <span>${t('itemTitleLabel')}</span>
           <input type="text" name="title" required value="${escapeHtml(existingItem?.title || '')}" style="${inputStyle}" />
         </label>
-        <label style="display:flex; flex-direction:column; gap:4px; font-size:13px;">
+        <label style="display:flex; flex-direction:column; gap:5px; font-size:14px;">
           <span>${t('itemTierLabel')}</span>
           <select name="tier" style="${inputStyle}">
             ${TIERS.map(
@@ -507,29 +505,29 @@ function openItemEditorModal(existingItem = null) {
           </select>
         </label>
       </div>
-      <label style="display:flex; flex-direction:column; gap:4px; font-size:13px;">
+      <label style="display:flex; flex-direction:column; gap:5px; font-size:14px;">
         <span>${t('itemImageLabel')}</span>
         <input type="url" name="image_url" placeholder="https://..." value="${escapeHtml(existingItem?.image_url || '')}" style="${inputStyle}" />
       </label>
-      <label style="display:flex; flex-direction:column; gap:4px; font-size:13px;">
+      <label style="display:flex; flex-direction:column; gap:5px; font-size:14px;">
         <span>${t('itemGenresLabel')}</span>
         <input type="text" name="genres" placeholder="RPG, Action, Open World" value="${escapeHtml((existingItem?.genres || []).join(', '))}" style="${inputStyle}" />
       </label>
-      <label style="display:flex; flex-direction:column; gap:4px; font-size:13px;">
+      <label style="display:flex; flex-direction:column; gap:5px; font-size:14px;">
         <span>${t('itemReasonLabel')}</span>
         <textarea name="reason" rows="2" style="${inputStyle}">${escapeHtml(existingItem?.reason || '')}</textarea>
       </label>
       <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
-        <label style="display:flex; flex-direction:column; gap:4px; font-size:13px;">
+        <label style="display:flex; flex-direction:column; gap:5px; font-size:14px;">
           <span>${t('itemProsLabel')}</span>
           <textarea name="pros" rows="2" style="${inputStyle}">${escapeHtml(existingItem?.pros || '')}</textarea>
         </label>
-        <label style="display:flex; flex-direction:column; gap:4px; font-size:13px;">
+        <label style="display:flex; flex-direction:column; gap:5px; font-size:14px;">
           <span>${t('itemConsLabel')}</span>
           <textarea name="cons" rows="2" style="${inputStyle}">${escapeHtml(existingItem?.cons || '')}</textarea>
         </label>
       </div>
-      <div id="itemFormError" style="color:#ff5c5c; font-size:13px;"></div>
+      <div id="itemFormError" style="color:#ff5c5c; font-size:14px;"></div>
       <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; gap:10px;">
         <div style="display:flex; gap:10px;">
           <button type="submit" class="btn-hud">${t('saveBtn')}</button>
@@ -553,21 +551,21 @@ function openItemEditorModal(existingItem = null) {
   const runSearch = async () => {
     const q = searchInput?.value || '';
     if (q.trim().length < 2) return;
-    resultsBox.innerHTML = `<div style="grid-column:1/-1; font-size:12px; opacity:0.7;">${t('loading')}</div>`;
+    resultsBox.innerHTML = `<div style="grid-column:1/-1; font-size:13px; opacity:0.7;">${t('loading')}</div>`;
     const source = searchSource?.value || defaultSearchSource;
     const found = await searchMedia(q, source);
 
     if (!found.length) {
-      resultsBox.innerHTML = `<div style="grid-column:1/-1; font-size:12px; opacity:0.7;">${tr('Nothing found', 'Ничего не найдено')}</div>`;
+      resultsBox.innerHTML = `<div style="grid-column:1/-1; font-size:13px; opacity:0.7;">${tr('Nothing found', 'Ничего не найдено')}</div>`;
       return;
     }
 
     resultsBox.innerHTML = found
       .map(
         (item, idx) => `
-        <button type="button" data-pick-idx="${idx}" style="display:flex; align-items:center; gap:8px; padding:6px; border-radius:6px; background:#12141c; border:1px solid rgba(255,255,255,0.12); color:#fff; cursor:pointer; text-align:left;">
-          <img src="${escapeHtml(item.image_url)}" alt="" style="width:34px; height:48px; object-fit:cover; border-radius:4px; flex-shrink:0;" onerror="if(this.dataset.fb && this.src!==this.dataset.fb){this.src=this.dataset.fb;}else{this.style.display='none';}" data-fb="${escapeHtml(item.fallback_url || '')}" />
-          <span style="font-size:11px; line-height:1.25; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;">
+        <button type="button" data-pick-idx="${idx}" style="display:flex; align-items:center; gap:8px; padding:8px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.16); color:#fff; cursor:pointer; text-align:left;">
+          <img src="${escapeHtml(item.image_url)}" alt="" style="width:38px; height:54px; object-fit:cover; border-radius:4px; flex-shrink:0;" onerror="if(this.dataset.fb && this.src!==this.dataset.fb){this.src=this.dataset.fb;}else{this.style.display='none';}" data-fb="${escapeHtml(item.fallback_url || '')}" />
+          <span style="font-size:12px; font-weight:600; line-height:1.25; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;">
             ${escapeHtml(item.title)} ${item.year ? `(${item.year})` : ''}
           </span>
         </button>
@@ -782,21 +780,21 @@ function renderListBoard() {
           const cAuthor = c.profiles?.display_name || cUsername;
           const canDel = currentUser && currentUser.id === c.user_id;
           return `
-            <div style="padding:12px; border:1px solid rgba(255,255,255,0.08); border-radius:8px; background:rgba(255,255,255,0.02); display:flex; justify-content:space-between; gap:12px;">
+            <div style="padding:14px; border:1px solid rgba(255,255,255,0.1); border-radius:8px; background:rgba(255,255,255,0.03); display:flex; justify-content:space-between; gap:12px;">
               <div>
-                <a href="#/u/${encodeURIComponent(cUsername)}" style="font-size:12px; color:#ccff00; text-decoration:none; display:inline-block; margin-bottom:4px;">${escapeHtml(cAuthor)}</a>
-                <div style="font-size:14px; line-height:1.45;">${escapeHtml(c.body)}</div>
+                <a href="#/u/${encodeURIComponent(cUsername)}" style="font-size:13px; font-weight:700; color:#ccff00; text-decoration:none; display:inline-block; margin-bottom:4px;">${escapeHtml(cAuthor)}</a>
+                <div style="font-size:15px; line-height:1.45;">${escapeHtml(c.body)}</div>
               </div>
               ${
                 canDel
-                  ? `<button type="button" data-del-comment="${c.id}" style="background:none; border:none; color:#ff5c5c; cursor:pointer;">✕</button>`
+                  ? `<button type="button" data-del-comment="${c.id}" style="background:none; border:none; color:#ff5c5c; font-size:16px; cursor:pointer;">✕</button>`
                   : ''
               }
             </div>
           `;
         })
         .join('')
-    : `<p style="opacity:0.6; font-size:14px;">${t('noComments')}</p>`;
+    : `<p style="opacity:0.65; font-size:15px;">${t('noComments')}</p>`;
 
   appEl.innerHTML = `
     <div class="section-head">
@@ -805,12 +803,12 @@ function renderListBoard() {
         <div>
           <h1 class="section-head__title">${escapeHtml(list.title)}</h1>
           <span class="section-head__tag">
-            // ${escapeHtml(list.category)} • ${t('byAuthor')}
+            // ${escapeHtml(formatCategory(list.category))} • ${t('byAuthor')}
             <a href="#/u/${encodeURIComponent(username)}" style="color:inherit; text-decoration:underline;">${escapeHtml(author)}</a>
           </span>
         </div>
       </div>
-      <div class="section-head__actions" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+      <div class="section-head__actions" style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
         <div class="size-switch">
           ${['M', 'L', 'XL']
             .map(
@@ -834,21 +832,20 @@ function renderListBoard() {
     ${genresBar}
     <div class="tier-board ${boardSizeClass}">${rowsHtml}</div>
 
-    <section style="margin-top:32px; max-width:760px;">
-      <h3 style="margin-bottom:12px; font-family:'Space Grotesk',sans-serif;">${t('commentsTitle')} (${comments.length})</h3>
+    <section style="margin-top:36px; max-width:760px;">
+      <h3 style="margin-bottom:14px; font-family:'Space Grotesk',sans-serif; font-size:18px;">${t('commentsTitle')} (${comments.length})</h3>
       ${
         currentUser
-          ? `<form id="commentForm" style="display:flex; gap:10px; margin-bottom:16px;">
-               <input type="text" name="body" required maxlength="500" placeholder="${t('commentPlaceholder')}" style="flex:1; padding:10px 12px; border-radius:6px; background:#12141c; border:1px solid rgba(255,255,255,0.15); color:#fff;" />
+          ? `<form id="commentForm" style="display:flex; gap:10px; margin-bottom:18px;">
+               <input type="text" name="body" required maxlength="500" placeholder="${t('commentPlaceholder')}" style="flex:1; padding:12px 14px; font-size:14px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff;" />
                <button type="submit" class="btn-hud">${t('postCommentBtn')}</button>
              </form>`
-          : `<p style="font-size:13px; opacity:0.75; margin-bottom:14px;">${t('signInToComment')}</p>`
+          : `<p style="font-size:14px; opacity:0.75; margin-bottom:14px;">${t('signInToComment')}</p>`
       }
       <div style="display:flex; flex-direction:column; gap:10px;">${commentsHtml}</div>
     </section>
   `;
 
-  // Переключение размера карточек M / L / XL
   appEl.querySelectorAll('[data-card-size]').forEach((btn) => {
     btn.addEventListener('click', () => {
       boardCardSize = btn.dataset.cardSize;
