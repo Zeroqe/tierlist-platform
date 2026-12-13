@@ -19,6 +19,8 @@ import {
 } from './supabase.js';
 
 const TIERS = ['S', 'A', 'B', 'C', 'D'];
+const CATEGORIES = ['ALL', 'Games', 'Movies', 'TV Series', 'Other'];
+
 const appEl = document.getElementById('app');
 const headerControlsEl = document.getElementById('headerControls');
 const headerSubtitleEl = document.getElementById('headerSubtitle');
@@ -28,6 +30,14 @@ const modalContentEl = document.getElementById('modalContent');
 let currentUser = null;
 let activeListState = null; // { list, items, votes, comments, selectedGenre }
 let draggedItemId = null;
+let boardCardSize = localStorage.getItem('tl_card_size') || 'L';
+
+// Состояние фильтров главной ленты
+const feedState = {
+  category: 'ALL',
+  search: '',
+  sort: 'newest' // 'newest' | 'top' | 'items'
+};
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -35,6 +45,10 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function tr(enText, ruText) {
+  return getLang() === 'ru' ? ruText : enText;
 }
 
 function openModal(html) {
@@ -55,8 +69,13 @@ function renderHeader() {
   if (headerSubtitleEl) headerSubtitleEl.textContent = t('subtitle');
   const lang = getLang();
 
+  const myUsername = currentUser?.user_metadata?.username;
   const authHtml = currentUser
-    ? `<span style="font-size:13px; opacity:0.8;">${escapeHtml(currentUser.email)}</span>
+    ? `${
+        myUsername
+          ? `<a href="#/u/${encodeURIComponent(myUsername)}" class="btn-hud" style="border-color:rgba(204,255,0,0.4); color:#ccff00;">@${escapeHtml(myUsername)}</a>`
+          : `<span style="font-size:13px; opacity:0.8;">${escapeHtml(currentUser.email)}</span>`
+      }
        <button type="button" class="btn-hud" id="signOutBtn">${t('signOutBtn')}</button>`
     : `<button type="button" class="btn-hud" id="openAuthBtn">${t('signInBtn')}</button>`;
 
@@ -197,6 +216,49 @@ function openCreateTierlistModal() {
   });
 }
 
+/* ---------- РЕНДЕР КАРТОЧЕК СПИСКОВ (ОБЩИЙ ДЛЯ ЛЕНТЫ И ПРОФИЛЯ) ---------- */
+function buildTierlistCardsHtml(lists) {
+  return lists
+    .map((list, idx) => {
+      const num = String(idx + 1).padStart(2, '0');
+      const username = list.profiles?.username || 'user';
+      const author = list.profiles?.display_name || username;
+      const count = list.tier_items?.[0]?.count ?? 0;
+      const score = (list.tierlist_votes || []).reduce((acc, v) => acc + v.vote, 0);
+      const scoreBadge = score !== 0 ? ` • ${score > 0 ? '+' + score : score} ★` : '';
+
+      return `
+        <div class="hud-card" data-open-list="${list.id}" style="cursor:pointer;">
+          <div>
+            <div class="hud-card__top">
+              <span class="hud-card__num">#${num}</span>
+              <span class="hud-card__meta">${escapeHtml(list.category)}</span>
+            </div>
+            <h2 class="hud-card__title">${escapeHtml(list.title)}</h2>
+          </div>
+          <div class="hud-card__footer">
+            <span>
+              ${t('byAuthor')}
+              <a href="#/u/${encodeURIComponent(username)}" data-author-link style="color:#ccff00; text-decoration:none;">${escapeHtml(author)}</a>
+              • ${count} ${t('itemsCount')}${scoreBadge}
+            </span>
+            <span class="hud-card__arrow">→</span>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function bindCardNavigation(container) {
+  container.querySelectorAll('[data-open-list]').forEach((card) => {
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('[data-author-link]')) return;
+      window.location.hash = `#/list/${card.dataset.openList}`;
+    });
+  });
+}
+
 /* ---------- FEED VIEW (#/) ---------- */
 async function renderFeedView() {
   appEl.innerHTML = `
@@ -209,53 +271,199 @@ async function renderFeedView() {
         <button type="button" class="btn-hud" id="createTierlistBtn">${t('createBtn')}</button>
       </div>
     </div>
-    <div class="state-box">${t('loading')}</div>
+
+    <div class="filter-bar" style="margin-bottom:18px;">
+      <div class="filter-bar__genres" id="feedCategoryTabs">
+        ${CATEGORIES.map((cat) => {
+          const label =
+            cat === 'ALL'
+              ? tr('All', 'Все')
+              : cat === 'Games'
+                ? t('catGames')
+                : cat === 'Movies'
+                  ? t('catMovies')
+                  : cat === 'TV Series'
+                    ? t('catSeries')
+                    : t('catOther');
+          return `<button type="button" class="genre-chip ${feedState.category === cat ? 'is-active' : ''}" data-feed-cat="${cat}">${escapeHtml(label)}</button>`;
+        }).join('')}
+      </div>
+      <div class="filter-bar__controls" style="flex-wrap:wrap;">
+        <input
+          type="search"
+          id="feedSearchInput"
+          value="${escapeHtml(feedState.search)}"
+          placeholder="${tr('Search lists or authors...', 'Поиск по названию или автору...')}"
+          style="padding:6px 11px; font-size:12px; color:#fff; background:#12141c; border:1px solid rgba(255,255,255,0.15); border-radius:6px; min-width:190px;"
+        />
+        <select id="feedSortSelect" class="sort-control__select">
+          <option value="newest" ${feedState.sort === 'newest' ? 'selected' : ''}>${tr('Newest', 'Сначала новые')}</option>
+          <option value="top" ${feedState.sort === 'top' ? 'selected' : ''}>${tr('Top Voted', 'По рейтингу')}</option>
+          <option value="items" ${feedState.sort === 'items' ? 'selected' : ''}>${tr('Most Items', 'По кол-ву карточек')}</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="feedBody" class="state-box">${t('loading')}</div>
   `;
 
   document.getElementById('createTierlistBtn')?.addEventListener('click', openCreateTierlistModal);
 
   try {
-    const lists = await fetchPublicTierlists();
-    if (!lists.length) {
-      appEl.querySelector('.state-box').textContent = t('emptyFeed');
+    const allLists = await fetchPublicTierlists();
+
+    const applyFeedFilters = () => {
+      const bodyEl = document.getElementById('feedBody');
+      if (!bodyEl) return;
+
+      const q = feedState.search.trim().toLowerCase();
+      let filtered = allLists.filter((list) => {
+        if (feedState.category !== 'ALL' && list.category !== feedState.category) return false;
+        if (!q) return true;
+        const title = (list.title || '').toLowerCase();
+        const author = (list.profiles?.display_name || list.profiles?.username || '').toLowerCase();
+        return title.includes(q) || author.includes(q);
+      });
+
+      if (feedState.sort === 'top') {
+        filtered = [...filtered].sort((a, b) => {
+          const sa = (a.tierlist_votes || []).reduce((acc, v) => acc + v.vote, 0);
+          const sb = (b.tierlist_votes || []).reduce((acc, v) => acc + v.vote, 0);
+          return sb - sa;
+        });
+      } else if (feedState.sort === 'items') {
+        filtered = [...filtered].sort(
+          (a, b) => (b.tier_items?.[0]?.count ?? 0) - (a.tier_items?.[0]?.count ?? 0)
+        );
+      }
+
+      if (!filtered.length) {
+        bodyEl.className = 'state-box';
+        bodyEl.innerHTML = allLists.length
+          ? tr('No tier lists match your filters.', 'По вашему запросу ничего не найдено.')
+          : t('emptyFeed');
+        return;
+      }
+
+      bodyEl.className = 'hud-grid';
+      bodyEl.innerHTML = buildTierlistCardsHtml(filtered);
+      bindCardNavigation(bodyEl);
+    };
+
+    document.querySelectorAll('[data-feed-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        feedState.category = btn.dataset.feedCat;
+        document.querySelectorAll('[data-feed-cat]').forEach((b) =>
+          b.classList.toggle('is-active', b.dataset.feedCat === feedState.category)
+        );
+        applyFeedFilters();
+      });
+    });
+
+    document.getElementById('feedSearchInput')?.addEventListener('input', (e) => {
+      feedState.search = e.target.value;
+      applyFeedFilters();
+    });
+
+    document.getElementById('feedSortSelect')?.addEventListener('change', (e) => {
+      feedState.sort = e.target.value;
+      applyFeedFilters();
+    });
+
+    applyFeedFilters();
+  } catch (err) {
+    const bodyEl = document.getElementById('feedBody');
+    if (bodyEl) bodyEl.textContent = err.message;
+  }
+}
+
+/* ---------- PUBLIC USER PROFILE VIEW (#/u/:username) ---------- */
+async function renderUserProfileView(username) {
+  appEl.innerHTML = `<div class="state-box">${t('loading')}</div>`;
+
+  try {
+    const { data: profile, error: profErr } = await supabase
+      .from('profiles')
+      .select('id, username, display_name, bio, created_at')
+      .eq('username', username)
+      .single();
+
+    if (profErr || !profile) {
+      appEl.innerHTML = `
+        <div class="section-head">
+          <a href="#/" class="btn-hud">${t('backToFeed')}</a>
+        </div>
+        <div class="state-box">${tr('User not found.', 'Пользователь не найден.')}</div>
+      `;
       return;
     }
 
-    const cardsHtml = lists
-      .map((list, idx) => {
-        const num = String(idx + 1).padStart(2, '0');
-        const author = list.profiles?.display_name || list.profiles?.username || 'user';
-        const count = list.tier_items?.[0]?.count ?? 0;
-        const score = (list.tierlist_votes || []).reduce((acc, v) => acc + v.vote, 0);
-        const scoreBadge = score !== 0 ? ` • ${score > 0 ? '+' + score : score} ★` : '';
+    const { data: lists, error: listErr } = await supabase
+      .from('tierlists')
+      .select(`
+        id, title, category, created_at,
+        profiles:user_id ( username, display_name ),
+        tier_items ( count ),
+        tierlist_votes ( vote )
+      `)
+      .eq('user_id', profile.id)
+      .eq('is_public', true)
+      .order('created_at', { ascending: false });
 
-        return `
-          <a href="#/list/${list.id}" class="hud-card">
-            <div>
-              <div class="hud-card__top">
-                <span class="hud-card__num">#${num}</span>
-                <span class="hud-card__meta">${escapeHtml(list.category)}</span>
-              </div>
-              <h2 class="hud-card__title">${escapeHtml(list.title)}</h2>
-            </div>
-            <div class="hud-card__footer">
-              <span>${t('byAuthor')} ${escapeHtml(author)} • ${count} ${t('itemsCount')}${scoreBadge}</span>
-              <span class="hud-card__arrow">→</span>
-            </div>
-          </a>
-        `;
-      })
-      .join('');
+    if (listErr) throw listErr;
 
-    appEl.querySelector('.state-box').outerHTML = `<div class="hud-grid">${cardsHtml}</div>`;
+    const totalItems = (lists || []).reduce((acc, l) => acc + (l.tier_items?.[0]?.count ?? 0), 0);
+    const totalScore = (lists || []).reduce(
+      (acc, l) => acc + (l.tierlist_votes || []).reduce((s, v) => s + v.vote, 0),
+      0
+    );
+    const isOwnProfile = Boolean(currentUser && currentUser.id === profile.id);
+
+    appEl.innerHTML = `
+      <div class="section-head">
+        <div class="section-head__left">
+          <a href="#/" class="btn-hud">${t('backToFeed')}</a>
+          <div>
+            <h1 class="section-head__title">${escapeHtml(profile.display_name || profile.username)}</h1>
+            <span class="section-head__tag">
+              @${escapeHtml(profile.username)} • ${(lists || []).length} ${tr('lists', 'списков')} • ${totalItems} ${t('itemsCount')} • ${totalScore >= 0 ? '+' + totalScore : totalScore} ★
+            </span>
+          </div>
+        </div>
+        ${
+          isOwnProfile
+            ? `<div class="section-head__actions">
+                 <button type="button" class="btn-hud" id="createFromProfileBtn">${t('createBtn')}</button>
+               </div>`
+            : ''
+        }
+      </div>
+      <div id="profileListsGrid"></div>
+    `;
+
+    document.getElementById('createFromProfileBtn')?.addEventListener('click', openCreateTierlistModal);
+
+    const gridEl = document.getElementById('profileListsGrid');
+    if (!(lists || []).length) {
+      gridEl.className = 'state-box';
+      gridEl.textContent = tr('This user has not published any tier lists yet.', 'У этого автора пока нет публичных тир-листов.');
+    } else {
+      gridEl.className = 'hud-grid';
+      gridEl.innerHTML = buildTierlistCardsHtml(lists);
+      bindCardNavigation(gridEl);
+    }
   } catch (err) {
-    appEl.querySelector('.state-box').textContent = err.message;
+    appEl.innerHTML = `<div class="state-box">${escapeHtml(err.message)}</div>`;
   }
 }
 
 /* ---------- ADD / EDIT ITEM MODAL ---------- */
 function openItemEditorModal(existingItem = null) {
   const { list, items } = activeListState;
+  const defaultSearchSource = ['Games', 'Movies', 'TV Series'].includes(list.category)
+    ? list.category
+    : 'Games';
+
   const inputStyle =
     'padding:10px; border-radius:6px; background:#12141c; border:1px solid rgba(255,255,255,0.15); color:#fff; width:100%;';
 
@@ -265,12 +473,19 @@ function openItemEditorModal(existingItem = null) {
     ${
       !existingItem
         ? `<div style="margin-bottom:14px; padding:10px; border-radius:8px; background:rgba(204,255,0,0.05); border:1px solid rgba(204,255,0,0.25);">
-             <div style="font-size:12px; color:#ccff00; margin-bottom:6px;">
-               ⚡ Quick Auto-Fill (${escapeHtml(list.category)})
+             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+               <span style="font-size:12px; color:#ccff00; font-weight:600;">
+                 ⚡ ${tr('Auto-Fill Cover & Genres', 'Автопоиск обложки и жанров')}
+               </span>
+               <select id="mediaSearchSource" style="padding:4px 8px; font-size:12px; border-radius:5px; background:#12141c; border:1px solid rgba(204,255,0,0.35); color:#ccff00;">
+                 <option value="Games" ${defaultSearchSource === 'Games' ? 'selected' : ''}>${t('catGames')}</option>
+                 <option value="Movies" ${defaultSearchSource === 'Movies' ? 'selected' : ''}>${t('catMovies')}</option>
+                 <option value="TV Series" ${defaultSearchSource === 'TV Series' ? 'selected' : ''}>${t('catSeries')}</option>
+               </select>
              </div>
              <div style="display:flex; gap:8px;">
-               <input type="text" id="mediaSearchInput" placeholder="Dota 2, Cyberpunk, Interstellar..." style="${inputStyle}" />
-               <button type="button" class="btn-hud" id="mediaSearchBtn">Search</button>
+               <input type="text" id="mediaSearchInput" placeholder="${tr('Type title (game, movie, series)...', 'Введите название игры, фильма или сериала...')}" style="${inputStyle}" />
+               <button type="button" class="btn-hud" id="mediaSearchBtn">${tr('Search', 'Найти')}</button>
              </div>
              <div id="mediaSearchResults" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:8px;"></div>
            </div>`
@@ -287,7 +502,7 @@ function openItemEditorModal(existingItem = null) {
           <span>${t('itemTierLabel')}</span>
           <select name="tier" style="${inputStyle}">
             ${TIERS.map(
-              (tr) => `<option value="${tr}" ${(existingItem?.tier || 'S') === tr ? 'selected' : ''}>${tr}</option>`
+              (trKey) => `<option value="${trKey}" ${(existingItem?.tier || 'S') === trKey ? 'selected' : ''}>${trKey}</option>`
             ).join('')}
           </select>
         </label>
@@ -330,6 +545,7 @@ function openItemEditorModal(existingItem = null) {
   `);
 
   const searchInput = document.getElementById('mediaSearchInput');
+  const searchSource = document.getElementById('mediaSearchSource');
   const searchBtn = document.getElementById('mediaSearchBtn');
   const resultsBox = document.getElementById('mediaSearchResults');
   const formEl = document.getElementById('itemEditorForm');
@@ -338,10 +554,11 @@ function openItemEditorModal(existingItem = null) {
     const q = searchInput?.value || '';
     if (q.trim().length < 2) return;
     resultsBox.innerHTML = `<div style="grid-column:1/-1; font-size:12px; opacity:0.7;">${t('loading')}</div>`;
-    const found = await searchMedia(q, list.category);
+    const source = searchSource?.value || defaultSearchSource;
+    const found = await searchMedia(q, source);
 
     if (!found.length) {
-      resultsBox.innerHTML = `<div style="grid-column:1/-1; font-size:12px; opacity:0.7;">Nothing found</div>`;
+      resultsBox.innerHTML = `<div style="grid-column:1/-1; font-size:12px; opacity:0.7;">${tr('Nothing found', 'Ничего не найдено')}</div>`;
       return;
     }
 
@@ -349,7 +566,7 @@ function openItemEditorModal(existingItem = null) {
       .map(
         (item, idx) => `
         <button type="button" data-pick-idx="${idx}" style="display:flex; align-items:center; gap:8px; padding:6px; border-radius:6px; background:#12141c; border:1px solid rgba(255,255,255,0.12); color:#fff; cursor:pointer; text-align:left;">
-          <img src="${escapeHtml(item.image_url)}" alt="" style="width:34px; height:48px; object-fit:cover; border-radius:4px; flex-shrink:0;" onerror="this.style.display='none'" />
+          <img src="${escapeHtml(item.image_url)}" alt="" style="width:34px; height:48px; object-fit:cover; border-radius:4px; flex-shrink:0;" onerror="if(this.dataset.fb && this.src!==this.dataset.fb){this.src=this.dataset.fb;}else{this.style.display='none';}" data-fb="${escapeHtml(item.fallback_url || '')}" />
           <span style="font-size:11px; line-height:1.25; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;">
             ${escapeHtml(item.title)} ${item.year ? `(${item.year})` : ''}
           </span>
@@ -362,8 +579,9 @@ function openItemEditorModal(existingItem = null) {
       btn.addEventListener('click', () => {
         const picked = found[Number(btn.dataset.pickIdx)];
         if (!picked) return;
+        const imgEl = btn.querySelector('img');
         formEl.elements.title.value = picked.title;
-        formEl.elements.image_url.value = picked.image_url;
+        formEl.elements.image_url.value = imgEl?.src || picked.image_url;
         if (picked.genres) formEl.elements.genres.value = picked.genres;
       });
     });
@@ -415,7 +633,7 @@ function openItemEditorModal(existingItem = null) {
   });
 }
 
-/* ---------- VIEW ITEM DETAILS MODAL (твои оригинальные классы _modal.scss + _filters.scss) ---------- */
+/* ---------- VIEW ITEM DETAILS MODAL ---------- */
 function openItemViewModal(item, isOwner) {
   const poster = item.image_url
     ? `<div class="modal__poster-box">
@@ -497,7 +715,8 @@ async function loadAndRenderList(id) {
 function renderListBoard() {
   const { list, items, votes, comments, selectedGenre } = activeListState;
   const isOwner = Boolean(currentUser && currentUser.id === list.user_id);
-  const author = list.profiles?.display_name || list.profiles?.username || 'user';
+  const username = list.profiles?.username || 'user';
+  const author = list.profiles?.display_name || username;
 
   const allGenres = [...new Set(items.flatMap((i) => i.genres || []))];
   const filteredItems =
@@ -509,7 +728,9 @@ function renderListBoard() {
   const downVotes = votes.filter((v) => v.vote === -1).length;
   const myVote = currentUser ? votes.find((v) => v.user_id === currentUser.id)?.vote || 0 : 0;
 
-  /* Твои оригинальные классы .filter-bar / .filter-bar__genres / .genre-chip */
+  const boardSizeClass =
+    boardCardSize === 'M' ? 'tier-board--md' : boardCardSize === 'XL' ? 'tier-board--xl' : '';
+
   const genresBar = allGenres.length
     ? `<div class="filter-bar">
          <div class="filter-bar__genres">
@@ -524,7 +745,6 @@ function renderListBoard() {
        </div>`
     : '';
 
-  /* Твои оригинальные классы .tier-row / .tier-item__img / .tier-item__hint / .tier-item__fallback */
   const rowsHtml = TIERS.map((tier) => {
     const tierItems = filteredItems.filter((i) => i.tier === tier);
     const cardsHtml = tierItems.length
@@ -535,7 +755,7 @@ function renderListBoard() {
               ? `<img class="tier-item__img" src="${safeUrl}" alt="${escapeHtml(item.title)}" loading="lazy" />`
               : `<div class="tier-item__fallback">${escapeHtml(item.title)}</div>`;
             return `
-              <div class="tier-item" data-item-id="${item.id}" draggable="${isOwner ? 'true' : 'false'}" style="${item.image_url ? `--bg-img: url('${safeUrl}')` : ''}">
+              <div class="tier-item" data-item-id="${item.id}" draggable="${isOwner ? 'true' : 'false'}">
                 ${media}
                 <div class="tier-item__hint">${escapeHtml(item.title)}</div>
               </div>
@@ -558,12 +778,13 @@ function renderListBoard() {
   const commentsHtml = comments.length
     ? comments
         .map((c) => {
-          const cAuthor = c.profiles?.display_name || c.profiles?.username || 'user';
+          const cUsername = c.profiles?.username || 'user';
+          const cAuthor = c.profiles?.display_name || cUsername;
           const canDel = currentUser && currentUser.id === c.user_id;
           return `
             <div style="padding:12px; border:1px solid rgba(255,255,255,0.08); border-radius:8px; background:rgba(255,255,255,0.02); display:flex; justify-content:space-between; gap:12px;">
               <div>
-                <div style="font-size:12px; color:#ccff00; margin-bottom:4px;">${escapeHtml(cAuthor)}</div>
+                <a href="#/u/${encodeURIComponent(cUsername)}" style="font-size:12px; color:#ccff00; text-decoration:none; display:inline-block; margin-bottom:4px;">${escapeHtml(cAuthor)}</a>
                 <div style="font-size:14px; line-height:1.45;">${escapeHtml(c.body)}</div>
               </div>
               ${
@@ -583,10 +804,21 @@ function renderListBoard() {
         <a href="#/" class="btn-hud">${t('backToFeed')}</a>
         <div>
           <h1 class="section-head__title">${escapeHtml(list.title)}</h1>
-          <span class="section-head__tag">// ${escapeHtml(list.category)} • ${t('byAuthor')} ${escapeHtml(author)}</span>
+          <span class="section-head__tag">
+            // ${escapeHtml(list.category)} • ${t('byAuthor')}
+            <a href="#/u/${encodeURIComponent(username)}" style="color:inherit; text-decoration:underline;">${escapeHtml(author)}</a>
+          </span>
         </div>
       </div>
       <div class="section-head__actions" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <div class="size-switch">
+          ${['M', 'L', 'XL']
+            .map(
+              (sz) =>
+                `<button type="button" class="size-switch__btn ${boardCardSize === sz ? 'is-active' : ''}" data-card-size="${sz}">${sz}</button>`
+            )
+            .join('')}
+        </div>
         <button type="button" class="btn-hud ${myVote === 1 ? 'is-active' : ''}" id="voteUpBtn">▲ ${upVotes}</button>
         <button type="button" class="btn-hud ${myVote === -1 ? 'is-active' : ''}" id="voteDownBtn">▼ ${downVotes}</button>
         ${
@@ -600,7 +832,7 @@ function renderListBoard() {
 
     ${isOwner ? `<p class="drag-hint">${t('dragHint')}</p>` : ''}
     ${genresBar}
-    <div class="tier-board">${rowsHtml}</div>
+    <div class="tier-board ${boardSizeClass}">${rowsHtml}</div>
 
     <section style="margin-top:32px; max-width:760px;">
       <h3 style="margin-bottom:12px; font-family:'Space Grotesk',sans-serif;">${t('commentsTitle')} (${comments.length})</h3>
@@ -616,6 +848,14 @@ function renderListBoard() {
     </section>
   `;
 
+  // Переключение размера карточек M / L / XL
+  appEl.querySelectorAll('[data-card-size]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      boardCardSize = btn.dataset.cardSize;
+      localStorage.setItem('tl_card_size', boardCardSize);
+      renderListBoard();
+    });
+  });
 
   appEl.querySelectorAll('[data-genre]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -664,12 +904,12 @@ function renderListBoard() {
         remaining.push(moved);
 
         const updates = [];
-        TIERS.forEach((tr) => {
+        TIERS.forEach((trKey) => {
           remaining
-            .filter((i) => i.tier === tr)
+            .filter((i) => i.tier === trKey)
             .forEach((item, index) => {
               item.position = index + 1;
-              updates.push({ id: item.id, tier: tr, position: item.position });
+              updates.push({ id: item.id, tier: trKey, position: item.position });
             });
         });
 
@@ -715,9 +955,14 @@ function renderListBoard() {
 /* ---------- ROUTER ---------- */
 function route() {
   const hash = window.location.hash || '#/';
-  const match = hash.match(/^#\/list\/([0-9a-f-]+)$/i);
-  if (match) {
-    loadAndRenderList(match[1]);
+  const listMatch = hash.match(/^#\/list\/([0-9a-f-]+)$/i);
+  const userMatch = hash.match(/^#\/u\/([^/?#]+)$/i);
+
+  if (listMatch) {
+    loadAndRenderList(listMatch[1]);
+  } else if (userMatch) {
+    activeListState = null;
+    renderUserProfileView(decodeURIComponent(userMatch[1]));
   } else {
     activeListState = null;
     renderFeedView();
