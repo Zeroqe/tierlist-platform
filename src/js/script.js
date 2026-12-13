@@ -19,7 +19,25 @@ import {
   deleteComment
 } from './supabase.js';
 
-const TIERS = ['S', 'A', 'B', 'C', 'D'];
+const DEFAULT_TIERS = [
+  { id: 'S', label: 'S', color: '#ccff00' },
+  { id: 'A', label: 'A', color: '#00e5ff' },
+  { id: 'B', label: 'B', color: '#ffab00' },
+  { id: 'C', label: 'C', color: '#b388ff' },
+  { id: 'D', label: 'D', color: '#ff5252' }
+];
+
+const EXTRA_TIER_COLORS = [
+  '#ff4081',
+  '#69f0ae',
+  '#40c4ff',
+  '#ffd740',
+  '#ff6e40',
+  '#e040fb',
+  '#aeea00',
+  '#90a4ae'
+];
+
 const CATEGORIES = ['ALL', 'Games', 'Movies', 'TV Series', 'Other'];
 
 const appEl = document.getElementById('app');
@@ -52,12 +70,35 @@ function tr(enText, ruText) {
   return getLang() === 'ru' ? ruText : enText;
 }
 
+function getListTiers(list) {
+  if (Array.isArray(list?.tiers) && list.tiers.length > 0) {
+    return list.tiers;
+  }
+  return DEFAULT_TIERS.map((x) => ({ ...x }));
+}
+
+function getContrastTextColor(hex) {
+  const clean = String(hex || '').replace('#', '');
+  if (clean.length !== 6) return '#07080b';
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.55 ? '#07080b' : '#ffffff';
+}
+
 function formatCategory(cat) {
   if (cat === 'Games') return t('catGames');
   if (cat === 'Movies') return t('catMovies');
   if (cat === 'TV Series') return t('catSeries');
   if (cat === 'Other') return t('catOther');
   return cat;
+}
+
+function getListItemsCount(list) {
+  const arr = list.tier_items || [];
+  if (arr.length === 1 && typeof arr[0]?.count === 'number') return arr[0].count;
+  return arr.length;
 }
 
 function openModal(html) {
@@ -219,6 +260,10 @@ function openCreateTierlistModal() {
           <option value="Other">${t('catOther')}</option>
         </select>
       </label>
+      <label style="display:flex; align-items:center; gap:10px; font-size:14px; cursor:pointer; padding:4px 0;">
+        <input type="checkbox" name="is_public" checked style="width:18px; height:18px; accent-color:#ccff00;" />
+        <span>${tr('Public list (visible in community feed)', 'Публичный список (виден всем в общей ленте)')}</span>
+      </label>
       <div id="createError" style="color:#ff5c5c; font-size:14px;"></div>
       <div style="display:flex; gap:12px; margin-top:4px;">
         <button type="submit" class="btn-hud">${t('createSubmit')}</button>
@@ -237,11 +282,180 @@ function openCreateTierlistModal() {
         title: String(fd.get('title')),
         category: String(fd.get('category'))
       });
+
+      const isPublic = fd.get('is_public') === 'on';
+      if (!isPublic) {
+        await supabase.from('tierlists').update({ is_public: false }).eq('id', created.id);
+      }
+
       closeModal();
       window.location.hash = `#/list/${created.id}`;
     } catch (err) {
       if (errEl) errEl.textContent = err.message;
     }
+  });
+}
+
+/* ---------- LIST SETTINGS MODAL ---------- */
+function openListSettingsModal() {
+  const { list } = activeListState;
+  let draftTiers = getListTiers(list).map((tObj) => ({ ...tObj }));
+
+  const inputStyle =
+    'padding:10px 12px; font-size:14px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff; width:100%;';
+
+  openModal(`
+    <h2 class="modal__title" style="margin-bottom:16px;">${tr('Tier List Settings', 'Настройки тир-листа')}</h2>
+    <form id="listSettingsForm" style="display:flex; flex-direction:column; gap:14px;">
+      <div style="display:grid; grid-template-columns: 1fr 160px; gap:10px;">
+        <label style="display:flex; flex-direction:column; gap:5px; font-size:13px;">
+          <span>${t('listTitleLabel')}</span>
+          <input type="text" name="title" required maxlength="80" value="${escapeHtml(list.title)}" style="${inputStyle}" />
+        </label>
+        <label style="display:flex; flex-direction:column; gap:5px; font-size:13px;">
+          <span>${t('categoryLabel')}</span>
+          <select name="category" style="${inputStyle}">
+            <option value="Games" ${list.category === 'Games' ? 'selected' : ''}>${t('catGames')}</option>
+            <option value="Movies" ${list.category === 'Movies' ? 'selected' : ''}>${t('catMovies')}</option>
+            <option value="TV Series" ${list.category === 'TV Series' ? 'selected' : ''}>${t('catSeries')}</option>
+            <option value="Other" ${list.category === 'Other' ? 'selected' : ''}>${t('catOther')}</option>
+          </select>
+        </label>
+      </div>
+
+      <label style="display:flex; align-items:center; gap:10px; font-size:14px; cursor:pointer;">
+        <input type="checkbox" name="is_public" ${list.is_public !== false ? 'checked' : ''} style="width:18px; height:18px; accent-color:#ccff00;" />
+        <span>${tr('Public list (visible in community feed)', 'Публичный список (виден всем в общей ленте)')}</span>
+      </label>
+
+      <div style="border-top:1px solid rgba(255,255,255,0.1); padding-top:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <span style="font-size:13px; font-weight:700; color:#ccff00;">
+            ${tr('Tier Rows (up to 10)', 'Ряды тиров (до 10 штук)')}
+          </span>
+          <button type="button" class="btn-hud" id="addTierRowBtn" style="min-height:34px; padding:4px 10px !important; font-size:12px !important;">
+            + ${tr('Add Row', 'Добавить ряд')}
+          </button>
+        </div>
+        <div id="tierRowsEditorList" style="display:flex; flex-direction:column; gap:8px; max-height:260px; overflow-y:auto; padding-right:4px;"></div>
+      </div>
+
+      <div id="listSettingsError" style="color:#ff5c5c; font-size:14px;"></div>
+      <div style="display:flex; gap:12px; margin-top:4px;">
+        <button type="submit" class="btn-hud">${t('saveBtn')}</button>
+        <button type="button" class="btn-hud" data-close-modal>${t('cancel')}</button>
+      </div>
+    </form>
+  `);
+
+  const rowsListEl = document.getElementById('tierRowsEditorList');
+  const addRowBtn = document.getElementById('addTierRowBtn');
+
+  const renderTierRowsEditor = () => {
+    addRowBtn.disabled = draftTiers.length >= 10;
+    rowsListEl.innerHTML = draftTiers
+      .map(
+        (row, idx) => `
+        <div style="display:flex; align-items:center; gap:8px; background:rgba(255,255,255,0.03); padding:6px 8px; border-radius:8px; border:1px solid rgba(255,255,255,0.08);">
+          <input type="color" data-row-color="${idx}" value="${escapeHtml(row.color)}" style="width:34px; height:34px; border:none; background:none; cursor:pointer; padding:0;" />
+          <input type="text" data-row-label="${idx}" value="${escapeHtml(row.label)}" maxlength="24" required style="flex:1; padding:7px 10px; font-size:13px; border-radius:6px; background:#12141c; border:1px solid rgba(255,255,255,0.18); color:#fff;" />
+          <button type="button" data-row-up="${idx}" ${idx === 0 ? 'disabled' : ''} style="background:#12141c; border:1px solid rgba(255,255,255,0.15); color:#fff; border-radius:6px; width:30px; height:32px; cursor:pointer;">↑</button>
+          <button type="button" data-row-down="${idx}" ${idx === draftTiers.length - 1 ? 'disabled' : ''} style="background:#12141c; border:1px solid rgba(255,255,255,0.15); color:#fff; border-radius:6px; width:30px; height:32px; cursor:pointer;">↓</button>
+          <button type="button" data-row-del="${idx}" ${draftTiers.length <= 1 ? 'disabled' : ''} style="background:none; border:1px solid rgba(255,92,92,0.4); color:#ff5c5c; border-radius:6px; width:30px; height:32px; cursor:pointer;">✕</button>
+        </div>
+      `
+      )
+      .join('');
+
+    rowsListEl.querySelectorAll('[data-row-color]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        draftTiers[Number(inp.dataset.rowColor)].color = inp.value;
+      });
+    });
+
+    rowsListEl.querySelectorAll('[data-row-label]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        draftTiers[Number(inp.dataset.rowLabel)].label = inp.value;
+      });
+    });
+
+    rowsListEl.querySelectorAll('[data-row-up]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.dataset.rowUp);
+        if (i <= 0) return;
+        [draftTiers[i - 1], draftTiers[i]] = [draftTiers[i], draftTiers[i - 1]];
+        renderTierRowsEditor();
+      });
+    });
+
+    rowsListEl.querySelectorAll('[data-row-down]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.dataset.rowDown);
+        if (i >= draftTiers.length - 1) return;
+        [draftTiers[i], draftTiers[i + 1]] = [draftTiers[i + 1], draftTiers[i]];
+        renderTierRowsEditor();
+      });
+    });
+
+    rowsListEl.querySelectorAll('[data-row-del]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (draftTiers.length <= 1) return;
+        const i = Number(btn.dataset.rowDel);
+        draftTiers.splice(i, 1);
+        renderTierRowsEditor();
+      });
+    });
+  };
+
+  addRowBtn?.addEventListener('click', () => {
+    if (draftTiers.length >= 10) return;
+    const nextColor = EXTRA_TIER_COLORS[draftTiers.length % EXTRA_TIER_COLORS.length];
+    draftTiers.push({
+      id: 'T_' + Math.random().toString(36).slice(2, 8).toUpperCase(),
+      label: `Tier ${draftTiers.length + 1}`,
+      color: nextColor
+    });
+    renderTierRowsEditor();
+  });
+
+  renderTierRowsEditor();
+
+  document.getElementById('listSettingsForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const title = String(fd.get('title')).trim();
+    const category = String(fd.get('category'));
+    const isPublic = fd.get('is_public') === 'on';
+
+    const cleanedTiers = draftTiers.map((r) => ({
+      id: r.id,
+      label: String(r.label || '').trim() || r.id,
+      color: r.color || '#ccff00'
+    }));
+
+    const validIds = new Set(cleanedTiers.map((r) => r.id));
+    const orphanedItems = activeListState.items.filter(
+      (it) => it.tier !== 'UNRANKED' && !validIds.has(it.tier)
+    );
+
+    if (orphanedItems.length) {
+      await saveItemsOrder(
+        orphanedItems.map((it, idx) => ({ id: it.id, tier: 'UNRANKED', position: idx + 1 }))
+      );
+    }
+
+    const { error } = await supabase
+      .from('tierlists')
+      .update({ title, category, is_public: isPublic, tiers: cleanedTiers })
+      .eq('id', list.id);
+
+    if (error) {
+      document.getElementById('listSettingsError').textContent = error.message;
+      return;
+    }
+
+    closeModal();
+    await loadAndRenderList(list.id);
   });
 }
 
@@ -292,25 +506,54 @@ function openEditProfileModal(profile) {
   });
 }
 
-/* ---------- РЕНДЕР КАРТОЧЕК СПИСКОВ ---------- */
+/* ---------- РЕНДЕР КАРТОЧЕК СПИСКОВ С ПРЕВЬЮ ПОСТЕРОВ ---------- */
 function buildTierlistCardsHtml(lists) {
   return lists
     .map((list, idx) => {
       const num = String(idx + 1).padStart(2, '0');
       const username = list.profiles?.username || 'user';
       const author = list.profiles?.display_name || username;
-      const count = list.tier_items?.[0]?.count ?? 0;
+      const count = getListItemsCount(list);
       const score = (list.tierlist_votes || []).reduce((acc, v) => acc + v.vote, 0);
       const scoreBadge = score !== 0 ? ` • ${score > 0 ? '+' + score : score} ★` : '';
+
+      const listTiers = getListTiers(list);
+      const weightMap = Object.fromEntries(listTiers.map((r, i) => [r.id, i]));
+
+      const sortedThumbs = [...(list.tier_items || [])]
+        .filter((i) => i.image_url)
+        .sort((a, b) => (weightMap[a.tier] ?? 99) - (weightMap[b.tier] ?? 99) || (a.position ?? 0) - (b.position ?? 0))
+        .slice(0, 4);
+
+      const thumbsHtml = sortedThumbs.length
+        ? `<div class="hud-card__thumbs">
+             ${[0, 1, 2, 3]
+               .map((slot) =>
+                 sortedThumbs[slot]
+                   ? `<div class="hud-card__thumb"><img src="${escapeHtml(sortedThumbs[slot].image_url)}" alt="" loading="lazy" /></div>`
+                   : `<div class="hud-card__thumb hud-card__thumb--empty">•</div>`
+               )
+               .join('')}
+           </div>`
+        : '';
+
+      const privateTag =
+        list.is_public === false
+          ? `<span class="hud-card__badge-private">🔒 ${tr('Private', 'Приватный')}</span>`
+          : '';
 
       return `
         <div class="hud-card" data-open-list="${list.id}" style="cursor:pointer;">
           <div>
             <div class="hud-card__top">
               <span class="hud-card__num">#${num}</span>
-              <span class="hud-card__meta">${escapeHtml(formatCategory(list.category))}</span>
+              <div style="display:flex; align-items:center; gap:6px;">
+                ${privateTag}
+                <span class="hud-card__meta">${escapeHtml(formatCategory(list.category))}</span>
+              </div>
             </div>
             <h2 class="hud-card__title">${escapeHtml(list.title)}</h2>
+            ${thumbsHtml}
           </div>
           <div class="hud-card__footer">
             <span>
@@ -399,9 +642,7 @@ async function renderFeedView() {
           return sb - sa;
         });
       } else if (feedState.sort === 'items') {
-        filtered = [...filtered].sort(
-          (a, b) => (b.tier_items?.[0]?.count ?? 0) - (a.tier_items?.[0]?.count ?? 0)
-        );
+        filtered = [...filtered].sort((a, b) => getListItemsCount(b) - getListItemsCount(a));
       }
 
       if (!filtered.length) {
@@ -471,26 +712,31 @@ async function renderUserProfileView(usernameOrSelf) {
       return;
     }
 
-    const { data: lists, error: listErr } = await supabase
+    const isOwnProfile = Boolean(currentUser && currentUser.id === profile.id);
+
+    let listsQuery = supabase
       .from('tierlists')
       .select(`
-        id, title, category, created_at,
+        id, title, category, is_public, tiers, created_at,
         profiles:user_id ( username, display_name ),
-        tier_items ( count ),
+        tier_items ( image_url, tier, position ),
         tierlist_votes ( vote )
       `)
       .eq('user_id', profile.id)
-      .eq('is_public', true)
       .order('created_at', { ascending: false });
 
+    if (!isOwnProfile) {
+      listsQuery = listsQuery.eq('is_public', true);
+    }
+
+    const { data: lists, error: listErr } = await listsQuery;
     if (listErr) throw listErr;
 
-    const totalItems = (lists || []).reduce((acc, l) => acc + (l.tier_items?.[0]?.count ?? 0), 0);
+    const totalItems = (lists || []).reduce((acc, l) => acc + getListItemsCount(l), 0);
     const totalScore = (lists || []).reduce(
       (acc, l) => acc + (l.tierlist_votes || []).reduce((s, v) => s + v.vote, 0),
       0
     );
-    const isOwnProfile = Boolean(currentUser && currentUser.id === profile.id);
 
     appEl.innerHTML = `
       <div class="section-head">
@@ -522,7 +768,7 @@ async function renderUserProfileView(usernameOrSelf) {
     const gridEl = document.getElementById('profileListsGrid');
     if (!(lists || []).length) {
       gridEl.className = 'state-box';
-      gridEl.textContent = tr('This user has not published any tier lists yet.', 'У этого автора пока нет публичных тир-листов.');
+      gridEl.textContent = tr('This user has not published any tier lists yet.', 'У этого автора пока нет тир-листов.');
     } else {
       gridEl.className = 'hud-grid';
       gridEl.innerHTML = buildTierlistCardsHtml(lists);
@@ -533,15 +779,132 @@ async function renderUserProfileView(usernameOrSelf) {
   }
 }
 
-/* ---------- ADD / EDIT ITEM MODAL ---------- */
+/* ---------- БЫСТРОЕ МАССОВОЕ НАКИДЫВАНИЕ В ПУЛ (QUICK BATCH ADD) ---------- */
+function openQuickBatchModal() {
+  const { list, items } = activeListState;
+  const defaultSearchSource = ['Games', 'Movies', 'TV Series'].includes(list.category)
+    ? list.category
+    : 'Games';
+
+  let addedCounter = 0;
+
+  openModal(`
+    <h2 class="modal__title" style="margin-bottom:6px;">⚡ ${tr('Quick Add to Unranked Pool', 'Быстро накидать в пул')}</h2>
+    <p style="font-size:13px; color:#a1a1aa; margin:0 0 14px;">
+      ${tr('Click results to add them straight to the bottom Unranked pool without closing this window.', 'Кликай по результатам поиска — они сразу улетят в нижний пул, откуда их удобно раскидать по рядам.')}
+    </p>
+
+    <div style="display:flex; gap:8px; margin-bottom:12px;">
+      <select id="batchSource" style="padding:10px 12px; font-size:14px; font-weight:600; border-radius:8px; background:#12141c; border:1px solid rgba(204,255,0,0.4); color:#ccff00;">
+        <option value="Games" ${defaultSearchSource === 'Games' ? 'selected' : ''}>${t('catGames')}</option>
+        <option value="Movies" ${defaultSearchSource === 'Movies' ? 'selected' : ''}>${t('catMovies')}</option>
+        <option value="TV Series" ${defaultSearchSource === 'TV Series' ? 'selected' : ''}>${t('catSeries')}</option>
+      </select>
+      <input type="text" id="batchQuery" placeholder="${tr('Search game, movie or series...', 'Поиск игры, фильма или сериала...')}" style="flex:1; padding:10px 14px; font-size:14px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff;" />
+      <button type="button" class="btn-hud" id="batchSearchBtn">${tr('Search', 'Найти')}</button>
+    </div>
+
+    <div id="batchStatus" style="font-size:13px; color:#ccff00; min-height:20px; margin-bottom:10px;"></div>
+    <div id="batchResults" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; max-height:360px; overflow-y:auto;"></div>
+  `);
+
+  const qInput = document.getElementById('batchQuery');
+  const srcSelect = document.getElementById('batchSource');
+  const resultsEl = document.getElementById('batchResults');
+  const statusEl = document.getElementById('batchStatus');
+
+  qInput?.focus();
+
+  const runBatchSearch = async () => {
+    const q = qInput?.value || '';
+    if (q.trim().length < 2) return;
+    resultsEl.innerHTML = `<div style="grid-column:1/-1; font-size:13px; opacity:0.7;">${t('loading')}</div>`;
+    const found = await searchMedia(q, srcSelect?.value || defaultSearchSource);
+
+    if (!found.length) {
+      resultsEl.innerHTML = `<div style="grid-column:1/-1; font-size:13px; opacity:0.7;">${tr('Nothing found', 'Ничего не найдено')}</div>`;
+      return;
+    }
+
+    resultsEl.innerHTML = found
+      .map(
+        (item, idx) => `
+        <button type="button" data-batch-pick="${idx}" style="display:flex; flex-direction:column; gap:6px; padding:8px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.16); color:#fff; cursor:pointer; text-align:left; transition:border-color 0.15s;">
+          <img src="${escapeHtml(item.image_url)}" alt="" style="width:100%; aspect-ratio:2/3; object-fit:cover; border-radius:5px;" onerror="if(this.dataset.fb && this.src!==this.dataset.fb){this.src=this.dataset.fb;}else{this.style.display='none';}" data-fb="${escapeHtml(item.fallback_url || '')}" />
+          <span style="font-size:12px; font-weight:700; line-height:1.25;">
+            ${escapeHtml(item.title)} ${item.year ? `(${item.year})` : ''}
+          </span>
+        </button>
+      `
+      )
+      .join('');
+
+    resultsEl.querySelectorAll('[data-batch-pick]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (btn.disabled) return;
+        const picked = found[Number(btn.dataset.batchPick)];
+        if (!picked) return;
+
+        btn.disabled = true;
+        btn.style.opacity = '0.5';
+
+        const imgEl = btn.querySelector('img');
+        const finalImg = imgEl?.src || picked.image_url || null;
+        const genres = String(picked.genres || '')
+          .split(',')
+          .map((g) => g.trim())
+          .filter(Boolean);
+
+        const unrankedCount = items.filter((i) => i.tier === 'UNRANKED').length + addedCounter;
+
+        try {
+          await upsertTierItem({
+            tierlist_id: list.id,
+            tier: 'UNRANKED',
+            title: picked.title,
+            image_url: finalImg,
+            genres,
+            position: unrankedCount + 1
+          });
+          addedCounter += 1;
+          btn.style.borderColor = '#ccff00';
+          statusEl.textContent = `✓ ${tr('Added to pool:', 'Добавлено в пул:')} ${picked.title} (${tr('total:', 'всего:')} ${addedCounter})`;
+          const fresh = await fetchTierlistDetails(list.id);
+          activeListState.items = fresh.items;
+          renderListBoard();
+        } catch (err) {
+          btn.disabled = false;
+          btn.style.opacity = '1';
+          statusEl.textContent = err.message;
+        }
+      });
+    });
+  };
+
+  document.getElementById('batchSearchBtn')?.addEventListener('click', runBatchSearch);
+  qInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runBatchSearch();
+    }
+  });
+}
+
+/* ---------- ADD / EDIT SINGLE ITEM MODAL ---------- */
 function openItemEditorModal(existingItem = null) {
   const { list, items } = activeListState;
+  const listTiers = getListTiers(list);
   const defaultSearchSource = ['Games', 'Movies', 'TV Series'].includes(list.category)
     ? list.category
     : 'Games';
 
   const inputStyle =
     'padding:12px 14px; font-size:14px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff; width:100%;';
+
+  const tierOptions = [
+    ...listTiers.map((r) => ({ id: r.id, label: r.label })),
+    { id: 'UNRANKED', label: tr('Unranked Pool', 'Пул (без ряда)') }
+  ];
 
   openModal(`
     <h2 class="modal__title" style="margin-bottom:16px;">${existingItem ? t('itemModalEdit') : t('itemModalAdd')}</h2>
@@ -569,7 +932,7 @@ function openItemEditorModal(existingItem = null) {
     }
 
     <form id="itemEditorForm" style="display:flex; flex-direction:column; gap:12px;">
-      <div style="display:grid; grid-template-columns: 1fr 110px; gap:10px;">
+      <div style="display:grid; grid-template-columns: 1fr 150px; gap:10px;">
         <label style="display:flex; flex-direction:column; gap:5px; font-size:14px;">
           <span>${t('itemTitleLabel')}</span>
           <input type="text" name="title" required value="${escapeHtml(existingItem?.title || '')}" style="${inputStyle}" />
@@ -577,9 +940,12 @@ function openItemEditorModal(existingItem = null) {
         <label style="display:flex; flex-direction:column; gap:5px; font-size:14px;">
           <span>${t('itemTierLabel')}</span>
           <select name="tier" style="${inputStyle}">
-            ${TIERS.map(
-              (trKey) => `<option value="${trKey}" ${(existingItem?.tier || 'S') === trKey ? 'selected' : ''}>${trKey}</option>`
-            ).join('')}
+            ${tierOptions
+              .map(
+                (opt) =>
+                  `<option value="${escapeHtml(opt.id)}" ${(existingItem?.tier || listTiers[0]?.id || 'S') === opt.id ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`
+              )
+              .join('')}
           </select>
         </label>
       </div>
@@ -711,6 +1077,12 @@ function openItemEditorModal(existingItem = null) {
 
 /* ---------- VIEW ITEM DETAILS MODAL ---------- */
 function openItemViewModal(item, isOwner) {
+  const listTiers = getListTiers(activeListState?.list);
+  const tierObj = listTiers.find((r) => r.id === item.tier);
+  const badgeLabel = tierObj ? tierObj.label : item.tier === 'UNRANKED' ? tr('UNRANKED', 'В ПУЛЕ') : item.tier;
+  const badgeBg = tierObj ? tierObj.color : '#8e929f';
+  const badgeFg = getContrastTextColor(badgeBg);
+
   const poster = item.image_url
     ? `<div class="modal__poster-box">
          <img src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.title)}" class="modal__poster" />
@@ -753,7 +1125,7 @@ function openItemViewModal(item, isOwner) {
     <div class="modal__header">
       ${poster}
       <div class="modal__meta">
-        <div class="modal__tier-badge" data-tier="${escapeHtml(item.tier)}">TIER ${escapeHtml(item.tier)}</div>
+        <div class="modal__tier-badge" style="background:${escapeHtml(badgeBg)}; color:${badgeFg};">${escapeHtml(badgeLabel)}</div>
         <h2 class="modal__title" style="margin-bottom:10px;">${escapeHtml(item.title)}</h2>
         ${genresHtml}
         ${
@@ -792,6 +1164,11 @@ async function cloneCurrentTierlist() {
       title: `${list.title} (${tr('Copy', 'Копия')})`,
       category: list.category
     });
+
+    await supabase
+      .from('tierlists')
+      .update({ tiers: getListTiers(list) })
+      .eq('id', newList.id);
 
     if (items.length) {
       const clonedItems = items.map((item) => ({
@@ -834,7 +1211,6 @@ async function exportBoardToPng() {
   const originalSrcs = imgs.map((img) => img.src);
 
   try {
-    // Прогоняем картинки через CORS-прокси wsrv.nl, чтобы html2canvas мог отрисовать TMDB и RAWG
     await Promise.all(
       imgs.map(
         (img) =>
@@ -866,7 +1242,6 @@ async function exportBoardToPng() {
   } catch (err) {
     alert(err.message);
   } finally {
-    // Возвращаем исходные прямые ссылки на доску
     imgs.forEach((img, idx) => {
       img.removeAttribute('crossorigin');
       img.src = originalSrcs[idx];
@@ -891,11 +1266,25 @@ async function loadAndRenderList(id) {
   }
 }
 
+function renderCardHtml(item, isOwner) {
+  const safeUrl = escapeHtml(item.image_url || '');
+  const media = item.image_url
+    ? `<img class="tier-item__img" src="${safeUrl}" alt="${escapeHtml(item.title)}" loading="lazy" />`
+    : `<div class="tier-item__fallback">${escapeHtml(item.title)}</div>`;
+  return `
+    <div class="tier-item" data-item-id="${item.id}" draggable="${isOwner ? 'true' : 'false'}">
+      ${media}
+      <div class="tier-item__hint">${escapeHtml(item.title)}</div>
+    </div>
+  `;
+}
+
 function renderListBoard() {
   const { list, items, votes, comments, selectedGenre } = activeListState;
   const isOwner = Boolean(currentUser && currentUser.id === list.user_id);
   const username = list.profiles?.username || 'user';
   const author = list.profiles?.display_name || username;
+  const listTiers = getListTiers(list);
 
   const allGenres = [...new Set(items.flatMap((i) => i.genres || []))];
   const filteredItems =
@@ -909,6 +1298,8 @@ function renderListBoard() {
 
   const boardSizeClass =
     boardCardSize === 'M' ? 'tier-board--md' : boardCardSize === 'XL' ? 'tier-board--xl' : '';
+  const poolSizeClass =
+    boardCardSize === 'M' ? 'unranked-pool--md' : boardCardSize === 'XL' ? 'unranked-pool--xl' : '';
 
   const genresBar = allGenres.length
     ? `<div class="filter-bar">
@@ -924,35 +1315,52 @@ function renderListBoard() {
        </div>`
     : '';
 
-  const rowsHtml = TIERS.map((tier) => {
-    const tierItems = filteredItems.filter((i) => i.tier === tier);
-    const cardsHtml = tierItems.length
-      ? tierItems
-          .map((item) => {
-            const safeUrl = escapeHtml(item.image_url || '');
-            const media = item.image_url
-              ? `<img class="tier-item__img" src="${safeUrl}" alt="${escapeHtml(item.title)}" loading="lazy" />`
-              : `<div class="tier-item__fallback">${escapeHtml(item.title)}</div>`;
-            return `
-              <div class="tier-item" data-item-id="${item.id}" draggable="${isOwner ? 'true' : 'false'}">
-                ${media}
-                <div class="tier-item__hint">${escapeHtml(item.title)}</div>
-              </div>
-            `;
-          })
-          .join('')
-      : `<div class="tier-row__empty">${t('emptyTier')}</div>`;
+  const rowsHtml = listTiers
+    .map((tierObj) => {
+      const tierItems = filteredItems.filter((i) => i.tier === tierObj.id);
+      const cardsHtml = tierItems.length
+        ? tierItems.map((item) => renderCardHtml(item, isOwner)).join('')
+        : `<div class="tier-row__empty">${t('emptyTier')}</div>`;
 
-    return `
-      <div class="tier-row" data-tier="${tier}">
-        <div class="tier-row__label">
-          <span>${tier}</span>
-          <span class="tier-row__count">${tierItems.length}</span>
+      const textColor = getContrastTextColor(tierObj.color);
+
+      return `
+        <div class="tier-row" data-tier="${escapeHtml(tierObj.id)}">
+          <div class="tier-row__label" style="background:${escapeHtml(tierObj.color)}; color:${textColor};">
+            <span>${escapeHtml(tierObj.label)}</span>
+            <span class="tier-row__count">${tierItems.length}</span>
+          </div>
+          <div class="tier-row__items" data-tier-dropzone="${escapeHtml(tierObj.id)}">${cardsHtml}</div>
         </div>
-        <div class="tier-row__items" data-tier-dropzone="${tier}">${cardsHtml}</div>
-      </div>
-    `;
-  }).join('');
+      `;
+    })
+    .join('');
+
+  const unrankedItems = filteredItems.filter((i) => i.tier === 'UNRANKED');
+  const showUnrankedPool = isOwner || unrankedItems.length > 0;
+  const unrankedHtml = showUnrankedPool
+    ? `<div class="unranked-pool ${poolSizeClass}">
+         <div class="unranked-pool__head">
+           <span class="unranked-pool__title">
+             ${tr('Unranked Pool', 'Нераспределённые карточки')} (${unrankedItems.length})
+           </span>
+           ${
+             isOwner
+               ? `<button type="button" class="btn-hud" id="quickBatchBtn" style="min-height:36px; padding:6px 12px !important; border-color:rgba(204,255,0,0.45); color:#ccff00;">
+                    ⚡ ${tr('Quick Add to Pool', 'Быстро накидать')}
+                  </button>`
+               : ''
+           }
+         </div>
+         <div class="unranked-pool__items" data-tier-dropzone="UNRANKED">
+           ${
+             unrankedItems.length
+               ? unrankedItems.map((item) => renderCardHtml(item, isOwner)).join('')
+               : `<span class="tier-row__empty">${tr('Drop cards here or use Quick Add to collect items before ranking', 'Перетащи сюда карточки или нажми «Быстро накидать», чтобы собрать список перед оценкой')}</span>`
+           }
+         </div>
+       </div>`
+    : '';
 
   const commentsHtml = comments.length
     ? comments
@@ -977,12 +1385,19 @@ function renderListBoard() {
         .join('')
     : `<p style="opacity:0.65; font-size:15px;">${t('noComments')}</p>`;
 
+  const privateBadge =
+    list.is_public === false
+      ? `<span class="hud-card__badge-private" style="margin-left:8px;">🔒 ${tr('Private', 'Приватный')}</span>`
+      : '';
+
   appEl.innerHTML = `
     <div class="section-head">
       <div class="section-head__left">
         <a href="#/" class="btn-hud">${t('backToFeed')}</a>
         <div>
-          <h1 class="section-head__title">${escapeHtml(list.title)}</h1>
+          <h1 class="section-head__title" style="display:flex; align-items:center; flex-wrap:wrap;">
+            ${escapeHtml(list.title)}${privateBadge}
+          </h1>
           <span class="section-head__tag">
             // ${escapeHtml(formatCategory(list.category))} • ${t('byAuthor')}
             <a href="#/u/${encodeURIComponent(username)}" style="color:inherit; text-decoration:underline;">${escapeHtml(author)}</a>
@@ -1004,7 +1419,8 @@ function renderListBoard() {
         <button type="button" class="btn-hud" id="cloneListBtn" style="border-color:rgba(204,255,0,0.45); color:#ccff00;">⧉ ${tr('Copy List', 'Копировать себе')}</button>
         ${
           isOwner
-            ? `<button type="button" class="btn-hud" id="addItemBtn">${t('addItemBtn')}</button>
+            ? `<button type="button" class="btn-hud" id="listSettingsBtn">⚙ ${tr('Settings', 'Настройки')}</button>
+               <button type="button" class="btn-hud" id="addItemBtn">${t('addItemBtn')}</button>
                <button type="button" class="btn-hud" id="deleteListBtn" style="border-color:#ff5c5c; color:#ff5c5c;">${t('deleteListBtn')}</button>`
             : ''
         }
@@ -1014,6 +1430,7 @@ function renderListBoard() {
     ${isOwner ? `<p class="drag-hint">${t('dragHint')}</p>` : ''}
     ${genresBar}
     <div class="tier-board ${boardSizeClass}">${rowsHtml}</div>
+    ${unrankedHtml}
 
     <section style="margin-top:36px; max-width:760px;">
       <h3 style="margin-bottom:14px; font-family:'Space Grotesk',sans-serif; font-size:18px;">${t('commentsTitle')} (${comments.length})</h3>
@@ -1053,6 +1470,8 @@ function renderListBoard() {
 
   document.getElementById('exportPngBtn')?.addEventListener('click', exportBoardToPng);
   document.getElementById('cloneListBtn')?.addEventListener('click', cloneCurrentTierlist);
+  document.getElementById('listSettingsBtn')?.addEventListener('click', openListSettingsModal);
+  document.getElementById('quickBatchBtn')?.addEventListener('click', openQuickBatchModal);
   document.getElementById('addItemBtn')?.addEventListener('click', () => openItemEditorModal(null));
   document.getElementById('deleteListBtn')?.addEventListener('click', async () => {
     if (!confirm(t('confirmDeleteList'))) return;
@@ -1071,6 +1490,8 @@ function renderListBoard() {
       });
     });
 
+    const allZones = [...listTiers.map((r) => r.id), 'UNRANKED'];
+
     appEl.querySelectorAll('[data-tier-dropzone]').forEach((zone) => {
       zone.addEventListener('dragover', (e) => e.preventDefault());
       zone.addEventListener('drop', async (e) => {
@@ -1086,12 +1507,12 @@ function renderListBoard() {
         remaining.push(moved);
 
         const updates = [];
-        TIERS.forEach((trKey) => {
+        allZones.forEach((zoneKey) => {
           remaining
-            .filter((i) => i.tier === trKey)
+            .filter((i) => i.tier === zoneKey)
             .forEach((item, index) => {
               item.position = index + 1;
-              updates.push({ id: item.id, tier: trKey, position: item.position });
+              updates.push({ id: item.id, tier: zoneKey, position: item.position });
             });
         });
 

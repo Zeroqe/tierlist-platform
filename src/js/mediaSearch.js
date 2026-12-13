@@ -75,21 +75,23 @@ export async function searchMedia(query, category = 'Games') {
     if (!rawgRes.ok) return [];
     const data = await rawgRes.json();
 
+    const steamEntries = Object.entries(steamMap);
+
     return (data.results || []).map((game) => {
       const normName = game.name.toLowerCase().replace(/[^a-z0-9]/g, '');
-      // Ищем точное или частичное совпадение со Steam AppID
-      let verticalPoster = steamMap[normName];
-      if (!verticalPoster) {
-        const matchedKey = Object.keys(steamMap).find(
-          (k) => k.includes(normName) || normName.includes(k)
+      let verticalPoster = steamMap[normName] || '';
+
+      if (!verticalPoster && normName.length >= 3) {
+        const matched = steamEntries.find(
+          ([k]) => k.includes(normName) || normName.includes(k)
         );
-        if (matchedKey) verticalPoster = steamMap[matchedKey];
+        if (matched) verticalPoster = matched[1];
       }
 
       return {
         title: game.name,
         image_url: verticalPoster || game.background_image || '',
-        fallback_url: game.background_image || '',
+        fallback_url: verticalPoster ? (game.background_image || '') : '',
         genres: (game.genres || []).map((g) => g.name).join(', '),
         year: game.released ? game.released.slice(0, 4) : ''
       };

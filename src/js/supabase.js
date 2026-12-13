@@ -41,12 +41,9 @@ export async function fetchPublicTierlists() {
   const { data, error } = await supabase
     .from('tierlists')
     .select(`
-      id,
-      title,
-      category,
-      created_at,
-      profiles!tierlists_user_id_fkey ( username, display_name ),
-      tier_items ( count ),
+      id, title, category, is_public, created_at, user_id,
+      profiles:user_id ( username, display_name ),
+      tier_items ( image_url, tier, position ),
       tierlist_votes ( vote )
     `)
     .eq('is_public', true)
@@ -76,27 +73,28 @@ export async function fetchTierlistDetails(id) {
   const [listRes, itemsRes, votesRes, commentsRes] = await Promise.all([
     supabase
       .from('tierlists')
-      .select('*, profiles!tierlists_user_id_fkey ( username, display_name )')
+      .select('*, profiles:user_id ( username, display_name )')
       .eq('id', id)
       .single(),
     supabase
       .from('tier_items')
       .select('*')
       .eq('tierlist_id', id)
-      .order('position', { ascending: true })
-      .order('created_at', { ascending: true }),
+      .order('position', { ascending: true }),
     supabase
       .from('tierlist_votes')
       .select('user_id, vote')
       .eq('tierlist_id', id),
     supabase
-      .from('comments')
-      .select('id, body, created_at, user_id, profiles ( username, display_name )')
+      .from('tierlist_comments')
+      .select('id, body, created_at, user_id, profiles:user_id ( username, display_name )')
       .eq('tierlist_id', id)
       .order('created_at', { ascending: true })
   ]);
 
   if (listRes.error) throw listRes.error;
+  if (itemsRes.error) throw itemsRes.error;
+
   return {
     list: listRes.data,
     items: itemsRes.data || [],
