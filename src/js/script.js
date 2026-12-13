@@ -29,6 +29,7 @@ const modalEl = document.getElementById('reviewModal');
 const modalContentEl = document.getElementById('modalContent');
 
 let currentUser = null;
+let currentProfile = null;
 let activeListState = null; // { list, items, votes, comments, selectedGenre }
 let draggedItemId = null;
 let boardCardSize = localStorage.getItem('tl_card_size') || 'L';
@@ -72,17 +73,32 @@ function closeModal() {
   document.body.style.overflow = '';
 }
 
+async function syncCurrentUserProfile() {
+  if (!currentUser) {
+    currentProfile = null;
+    return;
+  }
+  const { data } = await supabase
+    .from('profiles')
+    .select('id, username, display_name, bio')
+    .eq('id', currentUser.id)
+    .single();
+  currentProfile = data || null;
+}
+
 /* ---------- HEADER ---------- */
 function renderHeader() {
   if (headerSubtitleEl) headerSubtitleEl.textContent = t('subtitle');
   const lang = getLang();
 
-  const myUsername = currentUser?.user_metadata?.username;
+  const username = currentProfile?.username || currentUser?.user_metadata?.username;
+  const profileLabel = username ? `@${username}` : tr('Profile', 'Профиль');
+
   const authHtml = currentUser
     ? `${
-        myUsername
-          ? `<a href="#/u/${encodeURIComponent(myUsername)}" class="btn-hud" style="border-color:rgba(204,255,0,0.45); color:#ccff00;">@${escapeHtml(myUsername)}</a>`
-          : `<span style="font-size:14px; opacity:0.85;">${escapeHtml(currentUser.email)}</span>`
+        username
+          ? `<a href="#/u/${encodeURIComponent(username)}" class="btn-hud" style="border-color:rgba(204,255,0,0.5); color:#ccff00;">${escapeHtml(profileLabel)}</a>`
+          : `<button type="button" class="btn-hud" id="openMyProfileBtn" style="border-color:rgba(204,255,0,0.5); color:#ccff00;">${escapeHtml(profileLabel)}</button>`
       }
        <button type="button" class="btn-hud" id="signOutBtn">${t('signOutBtn')}</button>`
     : `<button type="button" class="btn-hud" id="openAuthBtn">${t('signInBtn')}</button>`;
@@ -105,10 +121,14 @@ function renderHeader() {
     });
   });
 
+  document.getElementById('openMyProfileBtn')?.addEventListener('click', () => {
+    window.location.hash = '#/me';
+  });
   document.getElementById('openAuthBtn')?.addEventListener('click', () => openAuthModal('signin'));
   document.getElementById('signOutBtn')?.addEventListener('click', async () => {
     await signOut();
     currentUser = null;
+    currentProfile = null;
     renderHeader();
     route();
   });
@@ -164,6 +184,7 @@ function openAuthModal(mode = 'signin') {
         await signInWithEmail(String(fd.get('email')), String(fd.get('password')));
       }
       currentUser = await getCurrentUser();
+      await syncCurrentUserProfile();
       closeModal();
       renderHeader();
       route();
@@ -264,6 +285,8 @@ function openEditProfileModal(profile) {
       return;
     }
 
+    await syncCurrentUserProfile();
+    renderHeader();
     closeModal();
     renderUserProfileView(profile.username);
   });
@@ -421,16 +444,22 @@ async function renderFeedView() {
   }
 }
 
-/* ---------- PUBLIC USER PROFILE VIEW (#/u/:username) ---------- */
-async function renderUserProfileView(username) {
+/* ---------- PUBLIC USER PROFILE VIEW (#/u/:username или #/me) ---------- */
+async function renderUserProfileView(usernameOrSelf) {
   appEl.innerHTML = `<div class="state-box">${t('loading')}</div>`;
 
   try {
-    const { data: profile, error: profErr } = await supabase
+    let query = supabase
       .from('profiles')
-      .select('id, username, display_name, bio, created_at')
-      .eq('username', username)
-      .single();
+      .select('id, username, display_name, bio, created_at');
+
+    if (usernameOrSelf === '__me__' && currentUser) {
+      query = query.eq('id', currentUser.id);
+    } else {
+      query = query.eq('username', usernameOrSelf);
+    }
+
+    const { data: profile, error: profErr } = await query.single();
 
     if (profErr || !profile) {
       appEl.innerHTML = `
@@ -478,7 +507,7 @@ async function renderUserProfileView(username) {
         ${
           isOwnProfile
             ? `<div class="section-head__actions" style="display:flex; gap:10px; flex-wrap:wrap;">
-                 <button type="button" class="btn-hud" id="editProfileBtn">✎ ${tr('Edit Profile', 'Профиль')}</button>
+                 <button type="button" class="btn-hud" id="editProfileBtn">✎ ${tr('Edit Profile', 'Редактировать профиль')}</button>
                  <button type="button" class="btn-hud" id="createFromProfileBtn">${t('createBtn')}</button>
                </div>`
             : ''
@@ -786,7 +815,7 @@ async function cloneCurrentTierlist() {
     alert(err.message);
     if (cloneBtn) {
       cloneBtn.disabled = false;
-      cloneBtn.textContent = tr('Copy to My Lists', 'Копировать себе');
+      cloneBtn.textContent = `⧉ ${tr('Copy List', 'Копировать себе')}`;
     }
   }
 }
@@ -801,12 +830,31 @@ async function exportBoardToPng() {
   exportBtn.disabled = true;
   exportBtn.textContent = tr('Rendering...', 'Рендерим...');
 
+  const imgs = Array.from(boardEl.querySelectorAll('img.tier-item__img'));
+  const originalSrcs = imgs.map((img) => img.src);
+
   try {
+    // Прогоняем картинки через CORS-прокси wsrv.nl, чтобы html2canvas мог отрисовать TMDB и RAWG
+    await Promise.all(
+      imgs.map(
+        (img) =>
+          new Promise((resolve) => {
+            const cleanUrl = img.src.replace(/^https?:\/\//, '');
+            const proxiedUrl = `https://wsrv.nl/?url=${encodeURIComponent(cleanUrl)}`;
+            img.crossOrigin = 'anonymous';
+            img.onload = resolve;
+            img.onerror = resolve;
+            img.src = proxiedUrl;
+          })
+      )
+    );
+
     const canvas = await html2canvas(boardEl, {
       backgroundColor: '#07080b',
       useCORS: true,
       scale: 2
     });
+
     const link = document.createElement('a');
     const safeSlug = (activeListState.list.title || 'tierlist')
       .toLowerCase()
@@ -818,6 +866,11 @@ async function exportBoardToPng() {
   } catch (err) {
     alert(err.message);
   } finally {
+    // Возвращаем исходные прямые ссылки на доску
+    imgs.forEach((img, idx) => {
+      img.removeAttribute('crossorigin');
+      img.src = originalSrcs[idx];
+    });
     exportBtn.disabled = false;
     exportBtn.textContent = originalText;
   }
@@ -878,7 +931,7 @@ function renderListBoard() {
           .map((item) => {
             const safeUrl = escapeHtml(item.image_url || '');
             const media = item.image_url
-              ? `<img class="tier-item__img" src="${safeUrl}" alt="${escapeHtml(item.title)}" crossorigin="anonymous" loading="lazy" />`
+              ? `<img class="tier-item__img" src="${safeUrl}" alt="${escapeHtml(item.title)}" loading="lazy" />`
               : `<div class="tier-item__fallback">${escapeHtml(item.title)}</div>`;
             return `
               <div class="tier-item" data-item-id="${item.id}" draggable="${isOwner ? 'true' : 'false'}">
@@ -948,11 +1001,12 @@ function renderListBoard() {
         <button type="button" class="btn-hud ${myVote === 1 ? 'is-active' : ''}" id="voteUpBtn">▲ ${upVotes}</button>
         <button type="button" class="btn-hud ${myVote === -1 ? 'is-active' : ''}" id="voteDownBtn">▼ ${downVotes}</button>
         <button type="button" class="btn-hud" id="exportPngBtn">⬇ PNG</button>
+        <button type="button" class="btn-hud" id="cloneListBtn" style="border-color:rgba(204,255,0,0.45); color:#ccff00;">⧉ ${tr('Copy List', 'Копировать себе')}</button>
         ${
-          !isOwner
-            ? `<button type="button" class="btn-hud" id="cloneListBtn" style="border-color:rgba(204,255,0,0.45); color:#ccff00;">⧉ ${tr('Copy to My Lists', 'Копировать себе')}</button>`
-            : `<button type="button" class="btn-hud" id="addItemBtn">${t('addItemBtn')}</button>
+          isOwner
+            ? `<button type="button" class="btn-hud" id="addItemBtn">${t('addItemBtn')}</button>
                <button type="button" class="btn-hud" id="deleteListBtn" style="border-color:#ff5c5c; color:#ff5c5c;">${t('deleteListBtn')}</button>`
+            : ''
         }
       </div>
     </div>
@@ -1088,6 +1142,9 @@ function route() {
 
   if (listMatch) {
     loadAndRenderList(listMatch[1]);
+  } else if (hash === '#/me') {
+    activeListState = null;
+    renderUserProfileView('__me__');
   } else if (userMatch) {
     activeListState = null;
     renderUserProfileView(decodeURIComponent(userMatch[1]));
@@ -1108,11 +1165,13 @@ window.addEventListener('hashchange', route);
 async function init() {
   setLang(getLang());
   currentUser = await getCurrentUser();
+  await syncCurrentUserProfile();
   renderHeader();
   route();
 
-  supabase.auth.onAuthStateChange((_event, session) => {
+  supabase.auth.onAuthStateChange(async (_event, session) => {
     currentUser = session?.user || null;
+    await syncCurrentUserProfile();
     renderHeader();
   });
 }
