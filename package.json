@@ -13,5 +13,8 @@
   "devDependencies": {
     "sass": "^1.108.2",
     "vite": "^8.4.2"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0"
   }
 }

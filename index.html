@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 
 <head>
 	<meta charset="UTF-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 	<meta name="referrer" content="no-referrer" />
-	<title>TIER LISTS // ARCHIVE</title>
+	<title>TIER LISTS // PLATFORM</title>
 	<link rel="preconnect" href="https://fonts.googleapis.com" />
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 	<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -21,9 +21,9 @@
 			<a href="#/" class="header__logo">
 				<span class="header__badge">TL</span>
 				<span class="header__title">TIER LISTS</span>
-				<span class="header__tag">// ARCHIVE</span>
+				<span class="header__tag" id="headerSubtitle">// COMMUNITY ARCHIVE</span>
 			</a>
-			<nav class="header__breadcrumbs" id="breadcrumbs"></nav>
+			<div class="header__right" id="headerControls"></div>
 		</div>
 	</header>
 
@@ -31,11 +31,10 @@
 		<div class="container" id="app"></div>
 	</main>
 
-	<!-- Модалка разбора -->
 	<div class="modal" id="reviewModal" aria-hidden="true">
 		<div class="modal__backdrop" data-close-modal></div>
 		<div class="modal__dialog" role="dialog" aria-modal="true">
-			<button class="modal__close" type="button" data-close-modal aria-label="Закрыть">✕</button>
+			<button class="modal__close" type="button" data-close-modal aria-label="Close">✕</button>
 			<div class="modal__content" id="modalContent"></div>
 		</div>
 	</div>
