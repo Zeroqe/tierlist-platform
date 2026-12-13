@@ -1,4 +1,5 @@
 import { getLang, setLang, t } from './i18n.js';
+import { searchMedia } from './mediaSearch.js';
 import {
   supabase,
   getCurrentUser,
@@ -232,7 +233,8 @@ async function renderFeedView() {
           <a href="#/list/${list.id}" class="hud-card">
             <div>
               <div class="hud-card__top">
-                <span class="hud-card__num">#${num} • ${escapeHtml(list.category)}</span>
+                <span class="hud-card__num">#${num}</span>
+                <span class="hud-card__meta">${escapeHtml(list.category)}</span>
               </div>
               <h2 class="hud-card__title">${escapeHtml(list.title)}</h2>
             </div>
@@ -259,6 +261,22 @@ function openItemEditorModal(existingItem = null) {
 
   openModal(`
     <h2 class="modal__title" style="margin-bottom:14px;">${existingItem ? t('itemModalEdit') : t('itemModalAdd')}</h2>
+
+    ${
+      !existingItem
+        ? `<div style="margin-bottom:14px; padding:10px; border-radius:8px; background:rgba(204,255,0,0.05); border:1px solid rgba(204,255,0,0.25);">
+             <div style="font-size:12px; color:#ccff00; margin-bottom:6px;">
+               ⚡ Quick Auto-Fill (${escapeHtml(list.category)})
+             </div>
+             <div style="display:flex; gap:8px;">
+               <input type="text" id="mediaSearchInput" placeholder="Dota 2, Cyberpunk, Interstellar..." style="${inputStyle}" />
+               <button type="button" class="btn-hud" id="mediaSearchBtn">Search</button>
+             </div>
+             <div id="mediaSearchResults" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:8px;"></div>
+           </div>`
+        : ''
+    }
+
     <form id="itemEditorForm" style="display:flex; flex-direction:column; gap:10px;">
       <div style="display:grid; grid-template-columns: 1fr 110px; gap:10px;">
         <label style="display:flex; flex-direction:column; gap:4px; font-size:13px;">
@@ -311,13 +329,61 @@ function openItemEditorModal(existingItem = null) {
     </form>
   `);
 
+  const searchInput = document.getElementById('mediaSearchInput');
+  const searchBtn = document.getElementById('mediaSearchBtn');
+  const resultsBox = document.getElementById('mediaSearchResults');
+  const formEl = document.getElementById('itemEditorForm');
+
+  const runSearch = async () => {
+    const q = searchInput?.value || '';
+    if (q.trim().length < 2) return;
+    resultsBox.innerHTML = `<div style="grid-column:1/-1; font-size:12px; opacity:0.7;">${t('loading')}</div>`;
+    const found = await searchMedia(q, list.category);
+
+    if (!found.length) {
+      resultsBox.innerHTML = `<div style="grid-column:1/-1; font-size:12px; opacity:0.7;">Nothing found</div>`;
+      return;
+    }
+
+    resultsBox.innerHTML = found
+      .map(
+        (item, idx) => `
+        <button type="button" data-pick-idx="${idx}" style="display:flex; align-items:center; gap:8px; padding:6px; border-radius:6px; background:#12141c; border:1px solid rgba(255,255,255,0.12); color:#fff; cursor:pointer; text-align:left;">
+          <img src="${escapeHtml(item.image_url)}" alt="" style="width:34px; height:48px; object-fit:cover; border-radius:4px; flex-shrink:0;" onerror="this.style.display='none'" />
+          <span style="font-size:11px; line-height:1.25; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;">
+            ${escapeHtml(item.title)} ${item.year ? `(${item.year})` : ''}
+          </span>
+        </button>
+      `
+      )
+      .join('');
+
+    resultsBox.querySelectorAll('[data-pick-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const picked = found[Number(btn.dataset.pickIdx)];
+        if (!picked) return;
+        formEl.elements.title.value = picked.title;
+        formEl.elements.image_url.value = picked.image_url;
+        if (picked.genres) formEl.elements.genres.value = picked.genres;
+      });
+    });
+  };
+
+  searchBtn?.addEventListener('click', runSearch);
+  searchInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runSearch();
+    }
+  });
+
   document.getElementById('deleteItemBtn')?.addEventListener('click', async () => {
     await deleteTierItem(existingItem.id);
     closeModal();
     await loadAndRenderList(list.id);
   });
 
-  document.getElementById('itemEditorForm')?.addEventListener('submit', async (e) => {
+  formEl?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     const tier = String(fd.get('tier'));
@@ -349,49 +415,63 @@ function openItemEditorModal(existingItem = null) {
   });
 }
 
-/* ---------- VIEW ITEM DETAILS MODAL ---------- */
+/* ---------- VIEW ITEM DETAILS MODAL (твои оригинальные классы _modal.scss + _filters.scss) ---------- */
 function openItemViewModal(item, isOwner) {
   const poster = item.image_url
-    ? `<img src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.title)}" class="modal__poster" style="width:170px; height:240px; object-fit:cover; border-radius:8px;" />`
-    : `<div class="modal__poster modal__poster--placeholder" style="width:170px; height:240px;">${escapeHtml(item.title.slice(0, 2).toUpperCase())}</div>`;
-
-  const genresHtml = (item.genres || []).length
-    ? `<div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;">
-         ${item.genres.map((g) => `<span class="genre-pill is-active" style="font-size:11px; padding:3px 8px;">${escapeHtml(g)}</span>`).join('')}
+    ? `<div class="modal__poster-box">
+         <img src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.title)}" class="modal__poster" />
        </div>`
     : '';
 
+  const genresHtml = (item.genres || []).length
+    ? `<div class="modal__genres">
+         ${item.genres.map((g) => `<span class="modal__genre-tag">${escapeHtml(g)}</span>`).join('')}
+       </div>`
+    : '';
+
+  const blocks = [];
+  if (item.reason) {
+    blocks.push(`
+      <div class="modal__block">
+        <span class="modal__block-label">REASON</span>
+        <p class="modal__block-text">${escapeHtml(item.reason)}</p>
+      </div>
+    `);
+  }
+  if (item.pros) {
+    blocks.push(`
+      <div class="modal__block modal__block--pros">
+        <span class="modal__block-label modal__block-label--pros">${t('prosTitle')}</span>
+        <p class="modal__block-text">${escapeHtml(item.pros)}</p>
+      </div>
+    `);
+  }
+  if (item.cons) {
+    blocks.push(`
+      <div class="modal__block modal__block--cons">
+        <span class="modal__block-label modal__block-label--cons">${t('consTitle')}</span>
+        <p class="modal__block-text">${escapeHtml(item.cons)}</p>
+      </div>
+    `);
+  }
+
   openModal(`
-    <div class="modal__top">
+    <div class="modal__header">
       ${poster}
-      <div class="modal__info">
-        <div class="modal__tier-badge tier-badge--${escapeHtml(item.tier)}">TIER ${escapeHtml(item.tier)}</div>
-        <h2 class="modal__title">${escapeHtml(item.title)}</h2>
+      <div class="modal__meta">
+        <div class="modal__tier-badge" data-tier="${escapeHtml(item.tier)}">TIER ${escapeHtml(item.tier)}</div>
+        <h2 class="modal__title" style="margin-bottom:10px;">${escapeHtml(item.title)}</h2>
         ${genresHtml}
-        ${item.reason ? `<p class="modal__reason" style="margin-top:12px;">${escapeHtml(item.reason)}</p>` : ''}
         ${
           isOwner
-            ? `<button type="button" class="btn-hud" id="editFromViewBtn" style="margin-top:12px;">✎ ${t('editItemBtn')}</button>`
+            ? `<button type="button" class="btn-hud" id="editFromViewBtn" style="margin-bottom:12px;">✎ ${t('editItemBtn')}</button>`
             : ''
         }
+        <div class="modal__blocks">
+          ${blocks.length ? blocks.join('') : `<p style="opacity:0.65;">${t('noDetails')}</p>`}
+        </div>
       </div>
     </div>
-    ${
-      item.pros || item.cons
-        ? `<div class="modal__columns">
-             <div class="modal__col modal__col--pros">
-               <h4>${t('prosTitle')}</h4>
-               <p>${escapeHtml(item.pros || '—')}</p>
-             </div>
-             <div class="modal__col modal__col--cons">
-               <h4>${t('consTitle')}</h4>
-               <p>${escapeHtml(item.cons || '—')}</p>
-             </div>
-           </div>`
-        : !item.reason
-          ? `<p style="opacity:0.65; margin-top:14px;">${t('noDetails')}</p>`
-          : ''
-    }
   `);
 
   document.getElementById('editFromViewBtn')?.addEventListener('click', () => {
@@ -419,42 +499,45 @@ function renderListBoard() {
   const isOwner = Boolean(currentUser && currentUser.id === list.user_id);
   const author = list.profiles?.display_name || list.profiles?.username || 'user';
 
-  // Сбор уникальных жанров
   const allGenres = [...new Set(items.flatMap((i) => i.genres || []))];
   const filteredItems =
     selectedGenre === 'ALL'
       ? items
       : items.filter((i) => (i.genres || []).includes(selectedGenre));
 
-  // Рейтинг голосов
   const upVotes = votes.filter((v) => v.vote === 1).length;
   const downVotes = votes.filter((v) => v.vote === -1).length;
   const myVote = currentUser ? votes.find((v) => v.user_id === currentUser.id)?.vote || 0 : 0;
 
+  /* Твои оригинальные классы .filter-bar / .filter-bar__genres / .genre-chip */
   const genresBar = allGenres.length
-    ? `<div class="genre-bar" style="margin-bottom:16px;">
-         <button type="button" class="genre-pill ${selectedGenre === 'ALL' ? 'is-active' : ''}" data-genre="ALL">${t('allGenres')} (${items.length})</button>
-         ${allGenres
-           .map(
-             (g) =>
-               `<button type="button" class="genre-pill ${selectedGenre === g ? 'is-active' : ''}" data-genre="${escapeHtml(g)}">${escapeHtml(g)}</button>`
-           )
-           .join('')}
+    ? `<div class="filter-bar">
+         <div class="filter-bar__genres">
+           <button type="button" class="genre-chip ${selectedGenre === 'ALL' ? 'is-active' : ''}" data-genre="ALL">${t('allGenres')} (${items.length})</button>
+           ${allGenres
+             .map(
+               (g) =>
+                 `<button type="button" class="genre-chip ${selectedGenre === g ? 'is-active' : ''}" data-genre="${escapeHtml(g)}">${escapeHtml(g)}</button>`
+             )
+             .join('')}
+         </div>
        </div>`
     : '';
 
+  /* Твои оригинальные классы .tier-row / .tier-item__img / .tier-item__hint / .tier-item__fallback */
   const rowsHtml = TIERS.map((tier) => {
     const tierItems = filteredItems.filter((i) => i.tier === tier);
     const cardsHtml = tierItems.length
       ? tierItems
           .map((item) => {
+            const safeUrl = escapeHtml(item.image_url || '');
             const media = item.image_url
-              ? `<img src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.title)}" loading="lazy" />`
-              : `<div class="tier-item__placeholder">${escapeHtml(item.title)}</div>`;
+              ? `<img class="tier-item__img" src="${safeUrl}" alt="${escapeHtml(item.title)}" loading="lazy" />`
+              : `<div class="tier-item__fallback">${escapeHtml(item.title)}</div>`;
             return `
-              <div class="tier-item" data-item-id="${item.id}" draggable="${isOwner ? 'true' : 'false'}">
+              <div class="tier-item" data-item-id="${item.id}" draggable="${isOwner ? 'true' : 'false'}" style="${item.image_url ? `--bg-img: url('${safeUrl}')` : ''}">
                 ${media}
-                <div class="tier-item__caption">${escapeHtml(item.title)}</div>
+                <div class="tier-item__hint">${escapeHtml(item.title)}</div>
               </div>
             `;
           })
@@ -463,7 +546,10 @@ function renderListBoard() {
 
     return `
       <div class="tier-row" data-tier="${tier}">
-        <div class="tier-row__label tier-row__label--${tier}">${tier}</div>
+        <div class="tier-row__label">
+          <span>${tier}</span>
+          <span class="tier-row__count">${tierItems.length}</span>
+        </div>
         <div class="tier-row__items" data-tier-dropzone="${tier}">${cardsHtml}</div>
       </div>
     `;
@@ -512,7 +598,7 @@ function renderListBoard() {
       </div>
     </div>
 
-    ${isOwner ? `<p style="font-size:12px; opacity:0.65; margin-bottom:12px;">${t('dragHint')}</p>` : ''}
+    ${isOwner ? `<p class="drag-hint">${t('dragHint')}</p>` : ''}
     ${genresBar}
     <div class="tier-board">${rowsHtml}</div>
 
@@ -530,7 +616,7 @@ function renderListBoard() {
     </section>
   `;
 
-  // Фильтр жанров
+
   appEl.querySelectorAll('[data-genre]').forEach((btn) => {
     btn.addEventListener('click', () => {
       activeListState.selectedGenre = btn.dataset.genre;
@@ -538,7 +624,6 @@ function renderListBoard() {
     });
   });
 
-  // Клик по карточке -> модалка просмотра/редактирования
   appEl.querySelectorAll('.tier-item').forEach((card) => {
     card.addEventListener('click', () => {
       const item = items.find((i) => i.id === card.dataset.itemId);
@@ -546,7 +631,6 @@ function renderListBoard() {
     });
   });
 
-  // Владелец: добавить карточку / удалить список
   document.getElementById('addItemBtn')?.addEventListener('click', () => openItemEditorModal(null));
   document.getElementById('deleteListBtn')?.addEventListener('click', async () => {
     if (!confirm(t('confirmDeleteList'))) return;
@@ -554,15 +638,14 @@ function renderListBoard() {
     window.location.hash = '#/';
   });
 
-  // Drag & Drop для владельца с автосохранением в Supabase
   if (isOwner && selectedGenre === 'ALL') {
     appEl.querySelectorAll('.tier-item').forEach((card) => {
       card.addEventListener('dragstart', () => {
         draggedItemId = card.dataset.itemId;
-        card.style.opacity = '0.45';
+        card.classList.add('is-dragging');
       });
       card.addEventListener('dragend', () => {
-        card.style.opacity = '1';
+        card.classList.remove('is-dragging');
       });
     });
 
@@ -576,7 +659,6 @@ function renderListBoard() {
         draggedItemId = null;
         if (!moved) return;
 
-        // Перестраиваем порядок
         const remaining = items.filter((i) => i.id !== moved.id);
         moved.tier = targetTier;
         remaining.push(moved);
@@ -598,7 +680,6 @@ function renderListBoard() {
     });
   }
 
-  // Голоса
   const handleVote = async (targetVote) => {
     if (!currentUser) {
       openAuthModal('signin');
@@ -615,7 +696,6 @@ function renderListBoard() {
   document.getElementById('voteUpBtn')?.addEventListener('click', () => handleVote(1));
   document.getElementById('voteDownBtn')?.addEventListener('click', () => handleVote(-1));
 
-  // Комментарии
   document.getElementById('commentForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const body = String(new FormData(e.currentTarget).get('body') || '').trim();
