@@ -1,3 +1,4 @@
+import html2canvas from 'html2canvas';
 import { getLang, setLang, t } from './i18n.js';
 import { searchMedia } from './mediaSearch.js';
 import {
@@ -223,6 +224,51 @@ function openCreateTierlistModal() {
   });
 }
 
+/* ---------- EDIT PROFILE MODAL ---------- */
+function openEditProfileModal(profile) {
+  const inputStyle =
+    'padding:12px 14px; font-size:15px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff; width:100%;';
+
+  openModal(`
+    <h2 class="modal__title" style="margin-bottom:18px;">${tr('Edit Profile', 'Редактировать профиль')}</h2>
+    <form id="editProfileForm" style="display:flex; flex-direction:column; gap:14px;">
+      <label style="display:flex; flex-direction:column; gap:6px; font-size:14px;">
+        <span>${tr('Display Name', 'Отображаемое имя')}</span>
+        <input type="text" name="display_name" required maxlength="40" value="${escapeHtml(profile.display_name || profile.username)}" style="${inputStyle}" />
+      </label>
+      <label style="display:flex; flex-direction:column; gap:6px; font-size:14px;">
+        <span>${tr('Bio / About', 'О себе')}</span>
+        <textarea name="bio" rows="3" maxlength="200" placeholder="${tr('Tell something about your taste in games & movies...', 'Пара слов о ваших вкусах в играх и кино...')}" style="${inputStyle}">${escapeHtml(profile.bio || '')}</textarea>
+      </label>
+      <div id="profileEditError" style="color:#ff5c5c; font-size:14px;"></div>
+      <div style="display:flex; gap:12px; margin-top:4px;">
+        <button type="submit" class="btn-hud">${t('saveBtn')}</button>
+        <button type="button" class="btn-hud" data-close-modal>${t('cancel')}</button>
+      </div>
+    </form>
+  `);
+
+  document.getElementById('editProfileForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    const displayName = String(fd.get('display_name')).trim();
+    const bio = String(fd.get('bio') || '').trim();
+
+    const { error } = await supabase
+      .from('profiles')
+      .update({ display_name: displayName, bio })
+      .eq('id', profile.id);
+
+    if (error) {
+      document.getElementById('profileEditError').textContent = error.message;
+      return;
+    }
+
+    closeModal();
+    renderUserProfileView(profile.username);
+  });
+}
+
 /* ---------- РЕНДЕР КАРТОЧЕК СПИСКОВ ---------- */
 function buildTierlistCardsHtml(lists) {
   return lists
@@ -426,11 +472,13 @@ async function renderUserProfileView(username) {
             <span class="section-head__tag">
               @${escapeHtml(profile.username)} • ${(lists || []).length} ${tr('lists', 'списков')} • ${totalItems} ${t('itemsCount')} • ${totalScore >= 0 ? '+' + totalScore : totalScore} ★
             </span>
+            ${profile.bio ? `<p style="margin:6px 0 0; font-size:14px; color:#a1a1aa; max-width:600px;">${escapeHtml(profile.bio)}</p>` : ''}
           </div>
         </div>
         ${
           isOwnProfile
-            ? `<div class="section-head__actions">
+            ? `<div class="section-head__actions" style="display:flex; gap:10px; flex-wrap:wrap;">
+                 <button type="button" class="btn-hud" id="editProfileBtn">✎ ${tr('Edit Profile', 'Профиль')}</button>
                  <button type="button" class="btn-hud" id="createFromProfileBtn">${t('createBtn')}</button>
                </div>`
             : ''
@@ -439,6 +487,7 @@ async function renderUserProfileView(username) {
       <div id="profileListsGrid"></div>
     `;
 
+    document.getElementById('editProfileBtn')?.addEventListener('click', () => openEditProfileModal(profile));
     document.getElementById('createFromProfileBtn')?.addEventListener('click', openCreateTierlistModal);
 
     const gridEl = document.getElementById('profileListsGrid');
@@ -695,6 +744,85 @@ function openItemViewModal(item, isOwner) {
   });
 }
 
+/* ---------- КЛОНИРОВАНИЕ (FORK) ТИР-ЛИСТА ---------- */
+async function cloneCurrentTierlist() {
+  if (!currentUser) {
+    openAuthModal('signin');
+    return;
+  }
+  const { list, items } = activeListState;
+  const cloneBtn = document.getElementById('cloneListBtn');
+  if (cloneBtn) {
+    cloneBtn.disabled = true;
+    cloneBtn.textContent = tr('Copying...', 'Копируем...');
+  }
+
+  try {
+    const newList = await createTierlist({
+      userId: currentUser.id,
+      title: `${list.title} (${tr('Copy', 'Копия')})`,
+      category: list.category
+    });
+
+    if (items.length) {
+      const clonedItems = items.map((item) => ({
+        tierlist_id: newList.id,
+        tier: item.tier,
+        title: item.title,
+        image_url: item.image_url,
+        genres: item.genres || [],
+        reason: item.reason,
+        pros: item.pros,
+        cons: item.cons,
+        position: item.position
+      }));
+
+      const { error } = await supabase.from('tier_items').insert(clonedItems);
+      if (error) throw error;
+    }
+
+    window.location.hash = `#/list/${newList.id}`;
+  } catch (err) {
+    alert(err.message);
+    if (cloneBtn) {
+      cloneBtn.disabled = false;
+      cloneBtn.textContent = tr('Copy to My Lists', 'Копировать себе');
+    }
+  }
+}
+
+/* ---------- ЭКСПОРТ ТИР-ЛИСТА В PNG ---------- */
+async function exportBoardToPng() {
+  const boardEl = document.querySelector('.tier-board');
+  const exportBtn = document.getElementById('exportPngBtn');
+  if (!boardEl || !exportBtn) return;
+
+  const originalText = exportBtn.textContent;
+  exportBtn.disabled = true;
+  exportBtn.textContent = tr('Rendering...', 'Рендерим...');
+
+  try {
+    const canvas = await html2canvas(boardEl, {
+      backgroundColor: '#07080b',
+      useCORS: true,
+      scale: 2
+    });
+    const link = document.createElement('a');
+    const safeSlug = (activeListState.list.title || 'tierlist')
+      .toLowerCase()
+      .replace(/[^a-z0-9а-яё]+/gi, '-')
+      .replace(/^-|-$/g, '');
+    link.download = `${safeSlug || 'tierlist'}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    exportBtn.disabled = false;
+    exportBtn.textContent = originalText;
+  }
+}
+
 /* ---------- SINGLE TIER LIST VIEW (#/list/:id) ---------- */
 async function loadAndRenderList(id) {
   appEl.innerHTML = `<div class="state-box">${t('loading')}</div>`;
@@ -750,7 +878,7 @@ function renderListBoard() {
           .map((item) => {
             const safeUrl = escapeHtml(item.image_url || '');
             const media = item.image_url
-              ? `<img class="tier-item__img" src="${safeUrl}" alt="${escapeHtml(item.title)}" loading="lazy" />`
+              ? `<img class="tier-item__img" src="${safeUrl}" alt="${escapeHtml(item.title)}" crossorigin="anonymous" loading="lazy" />`
               : `<div class="tier-item__fallback">${escapeHtml(item.title)}</div>`;
             return `
               <div class="tier-item" data-item-id="${item.id}" draggable="${isOwner ? 'true' : 'false'}">
@@ -819,11 +947,12 @@ function renderListBoard() {
         </div>
         <button type="button" class="btn-hud ${myVote === 1 ? 'is-active' : ''}" id="voteUpBtn">▲ ${upVotes}</button>
         <button type="button" class="btn-hud ${myVote === -1 ? 'is-active' : ''}" id="voteDownBtn">▼ ${downVotes}</button>
+        <button type="button" class="btn-hud" id="exportPngBtn">⬇ PNG</button>
         ${
-          isOwner
-            ? `<button type="button" class="btn-hud" id="addItemBtn">${t('addItemBtn')}</button>
+          !isOwner
+            ? `<button type="button" class="btn-hud" id="cloneListBtn" style="border-color:rgba(204,255,0,0.45); color:#ccff00;">⧉ ${tr('Copy to My Lists', 'Копировать себе')}</button>`
+            : `<button type="button" class="btn-hud" id="addItemBtn">${t('addItemBtn')}</button>
                <button type="button" class="btn-hud" id="deleteListBtn" style="border-color:#ff5c5c; color:#ff5c5c;">${t('deleteListBtn')}</button>`
-            : ''
         }
       </div>
     </div>
@@ -868,6 +997,8 @@ function renderListBoard() {
     });
   });
 
+  document.getElementById('exportPngBtn')?.addEventListener('click', exportBoardToPng);
+  document.getElementById('cloneListBtn')?.addEventListener('click', cloneCurrentTierlist);
   document.getElementById('addItemBtn')?.addEventListener('click', () => openItemEditorModal(null));
   document.getElementById('deleteListBtn')?.addEventListener('click', async () => {
     if (!confirm(t('confirmDeleteList'))) return;
