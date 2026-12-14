@@ -53,6 +53,25 @@ export async function fetchPublicTierlists() {
   return data || [];
 }
 
+export async function fetchLikedTierlists(userId) {
+  const { data, error } = await supabase
+    .from('tierlist_votes')
+    .select(`
+      tierlist_id,
+      tierlists:tierlist_id (
+        id, title, category, is_public, created_at, user_id,
+        profiles:user_id ( username, display_name ),
+        tier_items ( image_url, tier, position ),
+        tierlist_votes ( vote )
+      )
+    `)
+    .eq('user_id', userId)
+    .eq('vote', 1);
+
+  if (error) throw error;
+  return (data || []).map((row) => row.tierlists).filter(Boolean);
+}
+
 export async function createTierlist({ userId, title, category }) {
   const { data, error } = await supabase
     .from('tierlists')
