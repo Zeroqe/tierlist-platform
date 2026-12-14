@@ -11,6 +11,8 @@ import {
   createTierlist,
   deleteTierlist,
   fetchTierlistDetails,
+  extractTierlistId,
+  fetchTierlistForCompare,
   upsertTierItem,
   deleteTierItem,
   saveItemsOrder,
@@ -20,6 +22,7 @@ import {
 } from './supabase.js';
 
 const LEGAL_CONTACT_EMAIL = 'tierlist.app.legal@gmail.com';
+const RECENT_COMPARES_KEY = 'tl_recent_compares';
 
 const DEFAULT_TIERS = [
   { id: 'S', label: 'S', color: '#ccff00' },
@@ -50,11 +53,12 @@ const modalContentEl = document.getElementById('modalContent');
 
 let currentUser = null;
 let currentProfile = null;
-let activeListState = null; // { list, items, votes, comments, selectedGenre }
+let activeListState = null; // { list, items, votes, comments, selectedGenre, boardSearch }
 let draggedItemId = null;
 let boardCardSize = localStorage.getItem('tl_card_size') || 'L';
 let saveToastTimer = null;
 let activeModalCleanup = null;
+let lastMoveSnapshot = null;
 
 const feedState = {
   category: 'ALL',
@@ -96,6 +100,10 @@ function getVisibilityBadgeHtml(visibility, extraStyle = '') {
   return '';
 }
 
+function getCleanListUrl(listId) {
+  return `${window.location.origin}${window.location.pathname}#/list/${listId}`;
+}
+
 function copyShareUrl(url = window.location.href) {
   if (navigator.clipboard?.writeText) {
     navigator.clipboard.writeText(url).then(() => {
@@ -106,6 +114,27 @@ function copyShareUrl(url = window.location.href) {
   }
 }
 
+/* ---------- ИСТОРИЯ НЕДАВНИХ СРАВНЕНИЙ В LOCALSTORAGE ---------- */
+function getRecentCompares() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RECENT_COMPARES_KEY) || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentCompare(entry) {
+  if (!entry?.id) return;
+  const list = getRecentCompares().filter((x) => String(x.id) !== String(entry.id));
+  list.unshift({
+    id: String(entry.id),
+    title: String(entry.title || 'Tier List'),
+    author: String(entry.author || 'user')
+  });
+  localStorage.setItem(RECENT_COMPARES_KEY, JSON.stringify(list.slice(0, 5)));
+}
+
 /* ---------- МОДАЛКА С ПОНЯТНОЙ ИНСТРУКЦИЕЙ ДЛЯ ВСЕХ ---------- */
 function openHowToUseModal() {
   openModal(`
@@ -114,8 +143,8 @@ function openHowToUseModal() {
     </h2>
     <p style="font-size:13px; color:#a1a1aa; margin:0 0 16px;">
       ${tr(
-        'Everything you can do here — from creating your own tier list in 1 minute to ranking your friend’s list.',
-        'Краткая шпаргалка: как за минуту собрать свой тир-лист, настроить доступ или пройти список друга.'
+        'Everything you can do here — from creating your own tier list in 1 minute to ranking and comparing with friends.',
+        'Краткая шпаргалка: как за минуту собрать свой тир-лист, пройти список друга и сравнить ваши вкусы.'
       )}
     </p>
 
@@ -135,12 +164,12 @@ function openHowToUseModal() {
       <div class="guide-step">
         <div class="guide-step__head">
           <span class="guide-step__num">2</span>
-          <span class="guide-step__title">${tr('Add Covers in Seconds', 'Как быстро добавить карточки')}</span>
+          <span class="guide-step__title">${tr('Add Covers & Roulette', 'Добавление обложек и Рулетка')}</span>
         </div>
         <ul class="guide-step__list">
-          <li><strong>⚡ ${tr('Quick Add to Pool', 'Быстро накидать')}:</strong> ${tr('button in the bottom pool lets you click search results one by one — covers & genres fill in automatically.', 'кнопка в нижнем пуле: просто кликай по результатам поиска, обложки и жанры подтянутся сами.')}</li>
-          <li><strong>📋 ${tr('Custom images', 'Свои картинки')}:</strong> ${tr('in the card editor, press <kbd>Ctrl+V</kbd> to paste any screenshot from clipboard or upload a file from your device.', 'в окне добавления нажми <kbd>Ctrl+V</kbd>, чтобы вставить скриншот из буфера, или выбери файл с ПК/телефона.')}</li>
-          <li><strong>⤢ ${tr('Wide cover cut off?', 'Обложка обрезалась?')}:</strong> ${tr('open the card and click <strong>Fit Full Image</strong> so it fits whole with a blurred background.', 'открой карточку и нажми <strong>Не обрезать (целиком)</strong>.')}</li>
+          <li><strong>⚡ ${tr('Quick Add to Pool', 'Быстро накидать')}:</strong> ${tr('click search results one by one — covers & genres fill in automatically.', 'просто кликай по результатам поиска, обложки и жанры подтянутся сами.')}</li>
+          <li><strong>🎲 ${tr('Roulette', 'Рулетка')}:</strong> ${tr('spins a random card from your pool so you can rapid-fire rank your list in 1 tap.', 'вытягивает случайную карточку из пула, чтобы быстро раскидать большой список в 1 тап.')}</li>
+          <li><strong>📋 ${tr('Custom images', 'Свои картинки')}:</strong> ${tr('press <kbd>Ctrl+V</kbd> in the card editor or upload a file from your device.', 'нажми <kbd>Ctrl+V</kbd> в редакторе карточки или выбери файл с устройства.')}</li>
         </ul>
       </div>
 
@@ -150,31 +179,31 @@ function openHowToUseModal() {
           <span class="guide-step__title">${tr('Rank on PC & Phone', 'Как двигать карточки (ПК и Телефон)')}</span>
         </div>
         <ul class="guide-step__list">
-          <li><strong>💻 ${tr('On PC', 'На компьютере')}:</strong> ${tr('drag and drop cards with your mouse between rows or reorder them inside any row.', 'просто перетаскивай карточки мышкой между рядами и меняй их порядок внутри ряда.')}</li>
-          <li><strong>📱 ${tr('On Phone', 'На телефоне')}:</strong> ${tr('tap a card and hit the row button (<kbd>S</kbd>, <kbd>A</kbd>, <kbd>B</kbd>...) inside the popup — or hold a card for 0.2s and drag.', 'нажми на карточку и выбери нужный ряд (<kbd>S</kbd>, <kbd>A</kbd>, <kbd>B</kbd>...) в окне, либо зажми пальцем на долю секунды и перетащи.')}</li>
-          <li><strong>💾 ${tr('Auto-save', 'Автосохранение')}:</strong> ${tr('watch for the green <strong>✓ Saved</strong> badge in the bottom-right corner.', 'всё сохраняется само — в правом нижнем углу загорится зелёное <strong>✓ Сохранено</strong>.')}</li>
+          <li><strong>💻 ${tr('On PC', 'На компьютере')}:</strong> ${tr('drag cards with your mouse, or open a card and press <kbd>1</kbd>–<kbd>9</kbd> to assign a row.', 'перетаскивай карточки мышкой или открой карточку и нажми <kbd>1</kbd>–<kbd>9</kbd> на клавиатуре.')}</li>
+          <li><strong>📱 ${tr('On Phone', 'На телефоне')}:</strong> ${tr('tap a card and hit the row button (<kbd>S</kbd>, <kbd>A</kbd>, <kbd>B</kbd>...) inside the popup — or hold for 0.2s and drag.', 'нажми на карточку и выбери нужный ряд (<kbd>S</kbd>, <kbd>A</kbd>, <kbd>B</kbd>...) в окне, либо зажми пальцем на 0.2с и перетащи.')}</li>
+          <li><strong>↩ ${tr('Undo', 'Отмена хода')}:</strong> ${tr('made a misclick? Hit <strong>Undo</strong> in the bottom-right toast within 4 seconds.', 'случайно кинул не туда? Нажми <strong>Отменить</strong> в уведомлении в правом нижнем углу.')}</li>
         </ul>
       </div>
 
       <div class="guide-step">
         <div class="guide-step__head">
           <span class="guide-step__num">4</span>
-          <span class="guide-step__title">${tr('Custom Rows & Reviews', 'Свои ряды, цвета и отзывы')}</span>
+          <span class="guide-step__title">${tr('Custom Rows & Stats', 'Свои ряды и статистика')}</span>
         </div>
         <ul class="guide-step__list">
-          <li>${tr('Click <strong>⚙ Settings</strong> inside your list to rename rows (e.g. "Masterpiece", "Dropped"), change colors, or add up to 10 rows.', 'Нажми <strong>⚙ Настройки</strong> внутри своего списка, чтобы переименовать ряды, сменить цвета или добавить до 10 рядов.')}</li>
-          <li>${tr('Click any card and hit <strong>✎ Edit</strong> to write why you placed it there, plus Pros & Cons.', 'Открой любую карточку и нажми <strong>✎ Редактировать</strong>, чтобы дописать причину оценки, плюсы и минусы.')}</li>
+          <li>${tr('Click <strong>⚙ Settings</strong> inside your list to rename rows, change colors, or add up to 10 rows.', 'Нажми <strong>⚙ Настройки</strong> внутри своего списка, чтобы переименовать ряды, сменить цвета или добавить до 10 рядов.')}</li>
+          <li>${tr('Click <strong>📊 Stats</strong> to see your tier distribution and favorite S-tier genres.', 'Нажми <strong>📊 Статистика</strong>, чтобы увидеть график оценок и топ жанров в S-тире.')}</li>
         </ul>
       </div>
 
       <div class="guide-step guide-step--wide">
         <div class="guide-step__head">
           <span class="guide-step__num">5</span>
-          <span class="guide-step__title">${tr('Rank a Friend’s List & Export PNG', 'Как пройти список друга и скачать картинку')}</span>
+          <span class="guide-step__title">${tr('Rank a Friend’s List & Compare by Link', 'Пройти список друга и сравнить по ссылке')}</span>
         </div>
         <ul class="guide-step__list">
-          <li><strong>🎮 ${tr('Rank Yourself', 'Пройти самому')}:</strong> ${tr('open any friend’s tier list and click this button — it creates your own copy with all the same titles dropped into the bottom pool ready for your ranking.', 'открой тир-лист друга и нажми эту кнопку — создастся твоя копия, где все его игры/фильмы уже собраны в нижнем пуле без чужих оценок. Останется только раскидать по своим рядам.')}</li>
-          <li><strong>⬇ PNG:</strong> ${tr('downloads a high-res image of your tier board ready to share in Discord or Telegram.', 'скачивает готовую картинку тир-листа в высоком качестве, чтобы скинуть в Discord или Telegram.')}</li>
+          <li><strong>🎮 ${tr('Rank Yourself', 'Пройти самому')}:</strong> ${tr('creates your own copy of a friend’s list with all titles dropped into the bottom pool ready for your ranking.', 'создаёт твою копию списка друга, где все игры/фильмы уже собраны в нижнем пуле без чужих оценок.')}</li>
+          <li><strong>🆚 ${tr('Compare by Link', 'Сравнить по ссылке')}:</strong> ${tr('click <strong>Compare</strong>, paste a friend’s tier list link, and instantly see your <strong>Taste Match %</strong>, biggest clashes, and exact matches.', 'нажми <strong>Сравнить</strong>, вставь ссылку на тир-лист друга и сразу увидишь <strong>% совпадения вкусов</strong>, главные споры и совпадения.')}</li>
         </ul>
       </div>
     </div>
@@ -353,7 +382,7 @@ function renderLegalView(docType) {
         <li>Описание произведения, права на которое нарушены.</li>
         <li>Точную ссылку (URL) на страницу тир-листа на <strong>${brand}</strong>.</li>
         <li>Ваши контактные данные для обратной связи.</li>
-        <li>Подтверждение того, что вы действуете от имени правообладателя.</li>
+        <li>Подтверждение того, что вы действуете от имени правооблаобладателя.</li>
       </ul>
 
       <div class="legal-card__notice">
@@ -412,8 +441,49 @@ function compressImageFileToDataUrl(file, maxSide = 480, quality = 0.84) {
   });
 }
 
-/* ---------- ИНДИКАТОР АВТОСОХРАНЕНИЯ ---------- */
-function notifySaveStatus(status, customText = '') {
+/* ---------- ИНДИКАТОР АВТОСОХРАНЕНИЯ + UNDO ---------- */
+function captureMoveSnapshot() {
+  if (!activeListState?.items) return;
+  lastMoveSnapshot = activeListState.items.map((it) => ({
+    id: it.id,
+    tier: it.tier,
+    position: it.position
+  }));
+}
+
+async function performUndoLastMove() {
+  if (!lastMoveSnapshot || !activeListState?.items) return;
+  const snapMap = new Map(lastMoveSnapshot.map((s) => [String(s.id), s]));
+  lastMoveSnapshot = null;
+
+  activeListState.items.forEach((it) => {
+    const prev = snapMap.get(String(it.id));
+    if (prev) {
+      it.tier = prev.tier;
+      it.position = prev.position;
+    }
+  });
+
+  activeListState.items.sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+  renderListBoard();
+
+  const updates = activeListState.items.map((it) => ({
+    id: it.id,
+    tier: it.tier,
+    position: it.position
+  }));
+
+  notifySaveStatus('saving');
+  try {
+    await saveItemsOrder(updates);
+    notifySaveStatus('saved', `✓ ${tr('Undone', 'Отменено')}`);
+  } catch (err) {
+    console.error(err);
+    notifySaveStatus('error');
+  }
+}
+
+function notifySaveStatus(status, customText = '', allowUndo = false) {
   let toastEl = document.getElementById('saveStatusToast');
   if (!toastEl) {
     toastEl = document.createElement('div');
@@ -423,22 +493,31 @@ function notifySaveStatus(status, customText = '') {
   }
 
   clearTimeout(saveToastTimer);
-  toastEl.className = `save-toast is-visible save-toast--${status}`;
+  const showUndoBtn = allowUndo && status === 'saved' && Boolean(lastMoveSnapshot);
+  toastEl.className = `save-toast is-visible save-toast--${status}${showUndoBtn ? ' has-undo' : ''}`;
 
-  if (customText) {
-    toastEl.textContent = customText;
-  } else if (status === 'saving') {
-    toastEl.textContent = `⏳ ${tr('Saving...', 'Сохранение...')}`;
-  } else if (status === 'saved') {
-    toastEl.textContent = `✓ ${tr('Saved', 'Сохранено')}`;
-  } else {
-    toastEl.textContent = `✕ ${tr('Save failed', 'Ошибка сохранения')}`;
+  let text = customText;
+  if (!text) {
+    if (status === 'saving') text = `⏳ ${tr('Saving...', 'Сохранение...')}`;
+    else if (status === 'saved') text = `✓ ${tr('Saved', 'Сохранено')}`;
+    else text = `✕ ${tr('Save failed', 'Ошибка сохранения')}`;
+  }
+
+  toastEl.innerHTML = showUndoBtn
+    ? `<span>${escapeHtml(text)}</span><button type="button" class="save-toast__undo" id="toastUndoBtn">↩ ${tr('Undo', 'Отменить')}</button>`
+    : `<span>${escapeHtml(text)}</span>`;
+
+  if (showUndoBtn) {
+    document.getElementById('toastUndoBtn')?.addEventListener('click', () => {
+      performUndoLastMove();
+    });
   }
 
   if (status !== 'saving') {
+    const timeoutMs = status === 'error' ? 3500 : showUndoBtn ? 4200 : 1600;
     saveToastTimer = setTimeout(() => {
-      toastEl.classList.remove('is-visible');
-    }, status === 'error' ? 3500 : 1600);
+      toastEl.classList.remove('is-visible', 'has-undo');
+    }, timeoutMs);
   }
 }
 
@@ -799,7 +878,9 @@ function openListSettingsModal() {
     </form>
   `);
 
-  document.getElementById('copySettingsLinkBtn')?.addEventListener('click', () => copyShareUrl());
+  document.getElementById('copySettingsLinkBtn')?.addEventListener('click', () =>
+    copyShareUrl(getCleanListUrl(list.id))
+  );
 
   const rowsListEl = document.getElementById('tierRowsEditorList');
   const addRowBtn = document.getElementById('addTierRowBtn');
@@ -1066,8 +1147,8 @@ async function renderFeedView() {
            </div>
            <div class="onboarding-banner__text">
              ${tr(
-               'Auto-search covers, paste screenshots via Ctrl+V, tap row buttons on mobile, or click "Rank Yourself" on any list.',
-               'Автопоиск обложек, вставка картинок по Ctrl+V, удобные кнопки рядов на телефоне и кнопка «Пройти самому» на чужих списках.'
+               'Auto-search covers, spin the Pool Roulette, rank on any phone, or compare your Taste Match % with friends.',
+               'Автопоиск обложек, рулетка из пула, удобные кнопки рядов на телефоне и сравнение вкусов с друзьями в %.'
              )}
            </div>
          </div>
@@ -1225,7 +1306,7 @@ async function renderUserProfileView(usernameOrSelf) {
     let listsQuery = supabase
       .from('tierlists')
       .select(`
-        id, title, category, is_public, visibility, allow_comments, tiers, created_at,
+        id, title, category, is_public, created_at, user_id,
         profiles:user_id ( username, display_name ),
         tier_items ( image_url, tier, position ),
         tierlist_votes ( vote )
@@ -1288,6 +1369,580 @@ async function renderUserProfileView(usernameOrSelf) {
     }
   } catch (err) {
     appEl.innerHTML = `<div class="state-box">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+/* ---------- 🎲 РУЛЕТКА ИЗ ПУЛА (RANDOM PICK & RAPID RANK) ---------- */
+function openRouletteModal() {
+  const { list } = activeListState;
+  const listTiers = getListTiers(list);
+  let autoNext = true;
+
+  const getPool = () => activeListState.items.filter((i) => i.tier === 'UNRANKED');
+  if (!getPool().length) return;
+
+  openModal(`
+    <h2 class="modal__title" style="margin-bottom:6px;">🎲 ${tr('Pool Roulette', 'Рулетка из пула')}</h2>
+    <p style="font-size:13px; color:#a1a1aa; margin:0 0 14px;" id="rouletteRemainingText"></p>
+
+    <div id="rouletteStage"></div>
+
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:14px;">
+      <label style="display:flex; align-items:center; gap:8px; font-size:13px; color:#d4d4d8; cursor:pointer;">
+        <input type="checkbox" id="rouletteAutoNextChk" checked style="width:17px; height:17px; accent-color:#ccff00;" />
+        <span>${tr('Auto-spin next card after ranking', 'Автоматически крутить следующую')}</span>
+      </label>
+      <div style="display:flex; gap:8px;">
+        <button type="button" class="btn-hud" id="rouletteSpinBtn">🎲 ${tr('Spin Again', 'Крутить ещё')}</button>
+        <button type="button" class="btn-hud" data-close-modal>${tr('Done', 'Готово')}</button>
+      </div>
+    </div>
+  `);
+
+  const stageEl = document.getElementById('rouletteStage');
+  const remEl = document.getElementById('rouletteRemainingText');
+  const autoChk = document.getElementById('rouletteAutoNextChk');
+  const spinBtn = document.getElementById('rouletteSpinBtn');
+
+  autoChk?.addEventListener('change', () => {
+    autoNext = autoChk.checked;
+  });
+
+  const renderPickedCard = (picked, spinning = false) => {
+    const pool = getPool();
+    if (remEl) {
+      remEl.textContent = `${tr('Cards left in pool:', 'Осталось карточек в пуле:')} ${pool.length}`;
+    }
+
+    const cleanUrl = getCleanImageUrl(picked.image_url);
+    const thumbUrl = getThumbImageUrl(picked.image_url);
+    const genresText = (picked.genres || []).slice(0, 3).join(' • ');
+
+    stageEl.innerHTML = `
+      <div class="roulette-card ${spinning ? 'is-spinning' : ''}">
+        ${
+          cleanUrl
+            ? `<img src="${escapeHtml(thumbUrl || cleanUrl)}" alt="" class="roulette-card__poster" />`
+            : `<div class="roulette-card__poster" style="display:flex; align-items:center; justify-content:center; padding:12px; font-weight:700;">${escapeHtml(picked.title)}</div>`
+        }
+        <div>
+          <h3 class="roulette-card__title">${escapeHtml(picked.title)}</h3>
+          ${genresText ? `<div style="font-size:12px; color:#ccff00; margin-top:4px;">${escapeHtml(genresText)}</div>` : ''}
+        </div>
+        <div class="quick-tier-bar" style="justify-content:center; width:100%; margin-bottom:0; ${spinning ? 'opacity:0.4; pointer-events:none;' : ''}">
+          ${listTiers
+            .map(
+              (r) =>
+                `<button type="button" class="quick-tier-bar__btn" data-roulette-tier="${escapeHtml(r.id)}" style="border-color:${escapeHtml(r.color)}; color:${escapeHtml(r.color)};">${escapeHtml(r.label)}</button>`
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
+
+    if (spinning) return;
+
+    stageEl.querySelectorAll('[data-roulette-tier]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const targetTier = btn.dataset.rouletteTier;
+        captureMoveSnapshot();
+
+        picked.tier = targetTier;
+        const inTarget = activeListState.items.filter((it) => it.tier === targetTier && it.id !== picked.id);
+        picked.position = inTarget.length + 1;
+
+        const updates = activeListState.items
+          .filter((it) => it.tier === targetTier)
+          .map((it, idx) => {
+            it.position = idx + 1;
+            return { id: it.id, tier: targetTier, position: it.position };
+          });
+
+        renderListBoard();
+
+        notifySaveStatus('saving');
+        saveItemsOrder(updates)
+          .then(() => notifySaveStatus('saved', '', true))
+          .catch(() => notifySaveStatus('error'));
+
+        const nextPool = getPool();
+        if (!nextPool.length) {
+          closeModal();
+          notifySaveStatus('saved', `🎉 ${tr('All pool cards ranked!', 'Все карточки из пула распределены!')}`);
+          return;
+        }
+
+        if (autoNext) {
+          spinRoulette();
+        } else {
+          renderPickedCard(nextPool[0], false);
+        }
+      });
+    });
+  };
+
+  let spinTimer = null;
+  const spinRoulette = () => {
+    clearInterval(spinTimer);
+    const pool = getPool();
+    if (!pool.length) {
+      closeModal();
+      return;
+    }
+    if (pool.length === 1) {
+      renderPickedCard(pool[0], false);
+      return;
+    }
+
+    let ticks = 0;
+    const totalTicks = 7;
+    spinTimer = setInterval(() => {
+      ticks += 1;
+      const randomItem = pool[Math.floor(Math.random() * pool.length)];
+      if (ticks >= totalTicks) {
+        clearInterval(spinTimer);
+        renderPickedCard(randomItem, false);
+      } else {
+        renderPickedCard(randomItem, true);
+      }
+    }, 85);
+  };
+
+  activeModalCleanup = () => clearInterval(spinTimer);
+  spinBtn?.addEventListener('click', spinRoulette);
+  spinRoulette();
+}
+
+/* ---------- 📊 СТАТИСТИКА ТИР-ЛИСТА (BOARD STATS MODAL) ---------- */
+function openBoardStatsModal() {
+  const { list, items } = activeListState;
+  const listTiers = getListTiers(list);
+
+  const rankedItems = items.filter((i) => i.tier !== 'UNRANKED');
+  const unrankedCount = items.length - rankedItems.length;
+  const completionPct = items.length ? Math.round((rankedItems.length / items.length) * 100) : 0;
+
+  const topTier = listTiers[0];
+  const topTierItems = topTier ? items.filter((i) => i.tier === topTier.id) : [];
+  const genreCounts = {};
+  topTierItems.forEach((it) => {
+    (it.genres || []).forEach((g) => {
+      genreCounts[g] = (genreCounts[g] || 0) + 1;
+    });
+  });
+  const topGenres = Object.entries(genreCounts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5);
+
+  const maxRowCount = Math.max(
+    1,
+    ...listTiers.map((r) => items.filter((i) => i.tier === r.id).length)
+  );
+
+  const barsHtml = listTiers
+    .map((r) => {
+      const count = items.filter((i) => i.tier === r.id).length;
+      const pctOfRanked = rankedItems.length ? Math.round((count / rankedItems.length) * 100) : 0;
+      const barWidth = Math.round((count / maxRowCount) * 100);
+      const fg = getContrastTextColor(r.color);
+
+      return `
+        <div class="stats-bar-row">
+          <span class="stats-bar-row__tag" style="background:${escapeHtml(r.color)}; color:${fg};">${escapeHtml(r.label)}</span>
+          <div class="stats-bar-row__track">
+            <div class="stats-bar-row__fill" style="width:${barWidth}%; background:${escapeHtml(r.color)};"></div>
+          </div>
+          <span class="stats-bar-row__num">${count} (${pctOfRanked}%)</span>
+        </div>
+      `;
+    })
+    .join('');
+
+  openModal(`
+    <h2 class="modal__title" style="margin-bottom:6px;">📊 ${tr('Tier List Breakdown', 'Статистика тир-листа')}</h2>
+    <p style="font-size:13px; color:#a1a1aa; margin:0 0 12px;">${escapeHtml(list.title)}</p>
+
+    <div class="compare-summary">
+      <div class="compare-stat-box">
+        <span class="compare-stat-box__val">${rankedItems.length} / ${items.length}</span>
+        <span class="compare-stat-box__lbl">${tr('Ranked', 'Оценено')} (${completionPct}%)</span>
+      </div>
+      <div class="compare-stat-box">
+        <span class="compare-stat-box__val">${topTierItems.length}</span>
+        <span class="compare-stat-box__lbl">${tr('In Top Row', 'В топе')} (${escapeHtml(topTier?.label || 'S')})</span>
+      </div>
+      <div class="compare-stat-box">
+        <span class="compare-stat-box__val">${unrankedCount}</span>
+        <span class="compare-stat-box__lbl">${tr('In Pool', 'В пуле')}</span>
+      </div>
+    </div>
+
+    <div class="stats-bars">${barsHtml}</div>
+
+    ${
+      topGenres.length
+        ? `<div style="margin-top:14px; padding:12px; border-radius:10px; background:rgba(204,255,0,0.05); border:1px solid rgba(204,255,0,0.25);">
+             <div style="font-size:12px; font-weight:700; color:#ccff00; margin-bottom:8px; text-transform:uppercase;">
+               ★ ${tr('Top Genres in Highest Tier', 'Любимые жанры в высшем ряду')} (${escapeHtml(topTier.label)})
+             </div>
+             <div class="modal__genres" style="margin-bottom:0;">
+               ${topGenres
+                 .map(([g, cnt]) => `<span class="modal__genre-tag">${escapeHtml(g)} • ${cnt}</span>`)
+                 .join('')}
+             </div>
+           </div>`
+        : ''
+    }
+
+    <div style="display:flex; justify-content:flex-end; margin-top:16px;">
+      <button type="button" class="btn-hud" data-close-modal>${tr('Close', 'Закрыть')}</button>
+    </div>
+  `);
+}
+
+/* ---------- 🆚 СРАВНЕНИЕ ДВУХ ТИР-ЛИСТОВ ПО ССЫЛКЕ (COMPARE MODAL) ---------- */
+function openCompareModal(initialTargetId = null) {
+  const { list, items } = activeListState;
+  const initialUrl = initialTargetId ? getCleanListUrl(initialTargetId) : '';
+
+  openModal(`
+    <h2 class="modal__title" style="margin-bottom:6px;">🆚 ${tr('Compare Tier Lists', 'Сравнение тир-листов')}</h2>
+    <p style="font-size:13px; color:#a1a1aa; margin:0 0 14px;">
+      ${tr(
+        'Paste a link to another tier list to calculate Taste Match %, biggest clashes, and exact matches.',
+        'Вставь ссылку на другой тир-лист, чтобы увидеть процент совпадения вкусов, главные споры и совпадения.'
+      )}
+    </p>
+
+    <div style="display:flex; flex-direction:column; gap:6px; margin-bottom:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+        <span style="font-size:13px; color:#ccff00; font-weight:700;">
+          ${tr('Friend’s tier list link or ID:', 'Ссылка на тир-лист друга (или ID):')}
+        </span>
+        <button type="button" id="copyMyListForCompareBtn" style="background:none; border:none; color:#67e8f9; font-size:12px; font-weight:700; cursor:pointer; padding:0;">
+          🔗 ${tr('Copy link to this list', 'Скопировать ссылку на мой список')}
+        </button>
+      </div>
+
+      <div class="compare-input-row">
+        <input
+          type="text"
+          id="compareLinkInput"
+          value="${escapeHtml(initialUrl)}"
+          placeholder="${tr('https://.../#/list/xxxxxxxx-xxxx-...', 'Вставь ссылку вида https://.../#/list/...')}"
+          style="flex:1; min-width:0; padding:11px 14px; font-size:14px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.22); color:#fff;"
+        />
+        <button type="button" class="btn-hud" id="compareSubmitBtn" style="flex-shrink:0;">
+          🆚 ${tr('Compare', 'Сравнить')}
+        </button>
+      </div>
+
+      <div id="compareRecentsArea"></div>
+    </div>
+
+    <div id="compareResultArea"></div>
+  `);
+
+  const inputEl = document.getElementById('compareLinkInput');
+  const submitBtn = document.getElementById('compareSubmitBtn');
+  const recentsArea = document.getElementById('compareRecentsArea');
+  const resultArea = document.getElementById('compareResultArea');
+
+  let filterMode = 'ALL'; // ALL | CLASH | MATCH
+  let lastLoadedTargetId = null;
+
+  document.getElementById('copyMyListForCompareBtn')?.addEventListener('click', () => {
+    copyShareUrl(getCleanListUrl(list.id));
+  });
+
+  const renderRecents = () => {
+    if (!recentsArea) return;
+    const recents = getRecentCompares().filter((r) => String(r.id) !== String(list.id));
+    if (!recents.length) {
+      recentsArea.innerHTML = '';
+      return;
+    }
+
+    recentsArea.innerHTML = `
+      <div class="compare-recents">
+        <span class="compare-recents__label">${tr('Recent:', 'Недавние:')}</span>
+        ${recents
+          .map(
+            (r) =>
+              `<button type="button" class="compare-recent-chip" data-recent-compare="${escapeHtml(r.id)}" title="${escapeHtml(r.title)} — @${escapeHtml(r.author)}">
+                 ${escapeHtml(r.title)} (@${escapeHtml(r.author)})
+               </button>`
+          )
+          .join('')}
+      </div>
+    `;
+
+    recentsArea.querySelectorAll('[data-recent-compare]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const targetId = chip.dataset.recentCompare;
+        if (inputEl) inputEl.value = getCleanListUrl(targetId);
+        filterMode = 'ALL';
+        runComparison(targetId);
+      });
+    });
+  };
+
+  const runComparison = async (rawInput) => {
+    const targetId = extractTierlistId(rawInput);
+
+    if (!targetId) {
+      lastLoadedTargetId = null;
+      resultArea.innerHTML = `<div class="state-box" style="padding:18px; color:#ff8a8a;">${tr(
+        'Could not find a valid tier list link or ID. Paste the full URL from your browser.',
+        'Не удалось распознать ссылку на тир-лист. Вставь полную ссылку из адресной строки.'
+      )}</div>`;
+      return;
+    }
+
+    if (String(targetId) === String(list.id)) {
+      lastLoadedTargetId = null;
+      resultArea.innerHTML = `<div class="state-box" style="padding:18px; color:#ffab00;">${tr(
+        'This is the link to the currently open tier list. Paste a link to another list.',
+        'Это ссылка на этот же самый тир-лист. Вставь ссылку на другой список.'
+      )}</div>`;
+      return;
+    }
+
+    resultArea.innerHTML = `<div class="state-box" style="padding:20px;">${t('loading')}</div>`;
+
+    try {
+      const targetDetails = await fetchTierlistForCompare(targetId);
+      const targetVis = getListVisibility(targetDetails.list);
+      const isTargetOwner = Boolean(currentUser && currentUser.id === targetDetails.list.user_id);
+
+      if (targetVis === 'private' && !isTargetOwner) {
+        lastLoadedTargetId = null;
+        resultArea.innerHTML = `<div class="state-box" style="padding:18px; color:#ff8a8a;">🔒 ${tr(
+          'This tier list is private and cannot be compared.',
+          'Этот тир-лист закрыт автором и недоступен для сравнения.'
+        )}</div>`;
+        return;
+      }
+
+      lastLoadedTargetId = targetId;
+
+      const authorA = list.profiles?.display_name || list.profiles?.username || tr('List 1', 'Список 1');
+      const authorB =
+        targetDetails.list.profiles?.display_name ||
+        targetDetails.list.profiles?.username ||
+        tr('List 2', 'Список 2');
+
+      saveRecentCompare({
+        id: targetDetails.list.id,
+        title: targetDetails.list.title,
+        author: targetDetails.list.profiles?.username || authorB
+      });
+      renderRecents();
+
+      const tiersA = getListTiers(list);
+      const tiersB = getListTiers(targetDetails.list);
+
+      const scoreMapA = Object.fromEntries(
+        tiersA.map((r, idx) => [r.id, tiersA.length > 1 ? 100 - (idx / (tiersA.length - 1)) * 100 : 100])
+      );
+      const scoreMapB = Object.fromEntries(
+        tiersB.map((r, idx) => [r.id, tiersB.length > 1 ? 100 - (idx / (tiersB.length - 1)) * 100 : 100])
+      );
+
+      const mapB = new Map();
+      targetDetails.items.forEach((it) => {
+        const key = it.title.trim().toLowerCase();
+        if (!mapB.has(key)) mapB.set(key, it);
+      });
+
+      const shared = [];
+      items.forEach((itemA) => {
+        const key = itemA.title.trim().toLowerCase();
+        const itemB = mapB.get(key);
+        if (!itemB) return;
+
+        const tObjA = tiersA.find((r) => r.id === itemA.tier);
+        const tObjB = tiersB.find((r) => r.id === itemB.tier);
+
+        const bothRanked = itemA.tier !== 'UNRANKED' && itemB.tier !== 'UNRANKED';
+        const diff = bothRanked
+          ? Math.abs((scoreMapA[itemA.tier] ?? 50) - (scoreMapB[itemB.tier] ?? 50))
+          : null;
+
+        shared.push({
+          title: itemA.title,
+          image: getThumbImageUrl(itemA.image_url || itemB.image_url),
+          tierA: tObjA ? tObjA.label : tr('Pool', 'Пул'),
+          colorA: tObjA ? tObjA.color : '#525666',
+          tierB: tObjB ? tObjB.label : tr('Pool', 'Пул'),
+          colorB: tObjB ? tObjB.color : '#525666',
+          bothRanked,
+          diff
+        });
+      });
+
+      const shareCompareUrl = `${getCleanListUrl(list.id)}?compare=${targetDetails.list.id}`;
+
+      const targetBannerHtml = `
+        <div class="compare-target-bar">
+          <div class="compare-target-bar__info">
+            ${tr('Comparing with:', 'Сравнение с:')}
+            <strong>${escapeHtml(targetDetails.list.title)}</strong>
+            <span style="color:#a1a1aa;">— @${escapeHtml(authorB)}</span>
+          </div>
+          <button type="button" class="btn-hud" id="shareCompareResultBtn" style="min-height:32px; padding:4px 10px !important; font-size:12px !important;">
+            🔗 ${tr('Share Result', 'Ссылка на сравнение')}
+          </button>
+        </div>
+      `;
+
+      if (!shared.length) {
+        resultArea.innerHTML = `
+          ${targetBannerHtml}
+          <div class="state-box" style="padding:20px; margin-top:12px;">${tr(
+            'These two tier lists have no common titles yet.',
+            'У этих двух тир-листов пока нет общих названий.'
+          )}</div>
+        `;
+        document.getElementById('shareCompareResultBtn')?.addEventListener('click', () =>
+          copyShareUrl(shareCompareUrl)
+        );
+        return;
+      }
+
+      const rankedPairs = shared.filter((s) => s.bothRanked);
+      const avgDiff = rankedPairs.length
+        ? rankedPairs.reduce((acc, s) => acc + s.diff, 0) / rankedPairs.length
+        : 0;
+      const tasteMatchPct = rankedPairs.length ? Math.max(0, Math.round(100 - avgDiff)) : 0;
+      const clashesCount = rankedPairs.filter((s) => s.diff >= 45).length;
+      const matchesCount = rankedPairs.filter((s) => s.diff <= 15).length;
+
+      const renderFilteredRows = () => {
+        let rows = shared;
+        if (filterMode === 'CLASH') {
+          rows = shared.filter((s) => s.bothRanked && s.diff >= 45).sort((a, b) => b.diff - a.diff);
+        } else if (filterMode === 'MATCH') {
+          rows = shared.filter((s) => s.bothRanked && s.diff <= 15);
+        }
+
+        const listRowsHtml = rows.length
+          ? rows
+              .map((r) => {
+                const isClash = r.bothRanked && r.diff >= 45;
+                const isMatch = r.bothRanked && r.diff <= 15;
+                const rowClass = isClash ? 'compare-row--clash' : isMatch ? 'compare-row--match' : '';
+                return `
+                  <div class="compare-row ${rowClass}">
+                    ${
+                      r.image
+                        ? `<img src="${escapeHtml(r.image)}" alt="" class="compare-row__img" />`
+                        : `<div class="compare-row__img"></div>`
+                    }
+                    <div style="min-width:0;">
+                      <div class="compare-row__title">${escapeHtml(r.title)}</div>
+                      <div class="compare-row__sub">
+                        ${isClash ? `🔥 ${tr('Big disagreement', 'Жёсткий спор')}` : isMatch ? `🤝 ${tr('Agreed', 'Совпали')}` : `${escapeHtml(authorA)} vs ${escapeHtml(authorB)}`}
+                      </div>
+                    </div>
+                    <div class="compare-row__badges">
+                      <span class="compare-row__pill" title="${escapeHtml(authorA)}" style="background:${escapeHtml(r.colorA)}; color:${getContrastTextColor(r.colorA)};">${escapeHtml(r.tierA)}</span>
+                      <span style="font-size:11px; color:#8e929f;">vs</span>
+                      <span class="compare-row__pill" title="${escapeHtml(authorB)}" style="background:${escapeHtml(r.colorB)}; color:${getContrastTextColor(r.colorB)};">${escapeHtml(r.tierB)}</span>
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')
+          : `<div style="text-align:center; padding:18px; color:#8e929f; font-size:13px;">${tr('No items in this filter.', 'В этом фильтре пусто.')}</div>`;
+
+        resultArea.innerHTML = `
+          ${targetBannerHtml}
+          <div class="compare-summary">
+            <div class="compare-stat-box">
+              <span class="compare-stat-box__val">${rankedPairs.length ? `${tasteMatchPct}%` : '—'}</span>
+              <span class="compare-stat-box__lbl">${tr('Taste Match', 'Совпадение вкусов')}</span>
+            </div>
+            <div class="compare-stat-box">
+              <span class="compare-stat-box__val" style="color:#ff758f;">${clashesCount}</span>
+              <span class="compare-stat-box__lbl">🔥 ${tr('Big Clashes', 'Споров')}</span>
+            </div>
+            <div class="compare-stat-box">
+              <span class="compare-stat-box__val" style="color:#69f0ae;">${matchesCount}</span>
+              <span class="compare-stat-box__lbl">🤝 ${tr('Agreed', 'Совпадений')}</span>
+            </div>
+          </div>
+
+          <div class="filter-bar__genres" style="margin-bottom:10px;">
+            <button type="button" class="genre-chip ${filterMode === 'ALL' ? 'is-active' : ''}" data-cmp-filter="ALL">${tr('All Shared', 'Все общие')} (${shared.length})</button>
+            <button type="button" class="genre-chip ${filterMode === 'CLASH' ? 'is-active' : ''}" data-cmp-filter="CLASH">🔥 ${tr('Clashes', 'Споры')} (${clashesCount})</button>
+            <button type="button" class="genre-chip ${filterMode === 'MATCH' ? 'is-active' : ''}" data-cmp-filter="MATCH">🤝 ${tr('Agreed', 'Совпали')} (${matchesCount})</button>
+          </div>
+
+          <div class="compare-list">${listRowsHtml}</div>
+        `;
+
+        document.getElementById('shareCompareResultBtn')?.addEventListener('click', () =>
+          copyShareUrl(shareCompareUrl)
+        );
+
+        resultArea.querySelectorAll('[data-cmp-filter]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            filterMode = btn.dataset.cmpFilter;
+            renderFilteredRows();
+          });
+        });
+      };
+
+      renderFilteredRows();
+    } catch (err) {
+      lastLoadedTargetId = null;
+      resultArea.innerHTML = `<div class="state-box" style="padding:18px; color:#ff8a8a;">${tr(
+        'Tier list not found or closed by its author.',
+        'Тир-лист не найден или закрыт автором.'
+      )}</div>`;
+    }
+  };
+
+  renderRecents();
+
+  submitBtn?.addEventListener('click', () => {
+    filterMode = 'ALL';
+    runComparison(inputEl?.value || '');
+  });
+
+  inputEl?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      filterMode = 'ALL';
+      runComparison(inputEl.value);
+    }
+  });
+
+  inputEl?.addEventListener('paste', (e) => {
+    const pasted = e.clipboardData?.getData('text');
+    if (!pasted) return;
+    const extracted = extractTierlistId(pasted);
+    if (extracted && extracted !== lastLoadedTargetId) {
+      setTimeout(() => {
+        filterMode = 'ALL';
+        runComparison(pasted);
+      }, 0);
+    }
+  });
+
+  inputEl?.addEventListener('input', () => {
+    const extracted = extractTierlistId(inputEl.value);
+    if (extracted && extracted !== lastLoadedTargetId) {
+      filterMode = 'ALL';
+      runComparison(inputEl.value);
+    }
+  });
+
+  if (initialTargetId) {
+    runComparison(initialTargetId);
+  } else if (!isTouchDevice()) {
+    inputEl?.focus();
   }
 }
 
@@ -1671,7 +2326,7 @@ function openItemEditorModal(existingItem = null) {
   });
 }
 
-/* ---------- VIEW ITEM DETAILS MODAL (С БЫСТРЫМ ПЕРЕНОСОМ ПО РЯДАМ ДЛЯ МОБИЛЬНЫХ) ---------- */
+/* ---------- VIEW ITEM DETAILS MODAL (С БЫСТРЫМ ПЕРЕНОСОМ ПО РЯДАМ И ХОТКЕЯМИ 1–9) ---------- */
 function openItemViewModal(item, isOwner) {
   const listTiers = getListTiers(activeListState?.list);
   const tierObj = listTiers.find((r) => r.id === item.tier);
@@ -1770,64 +2425,84 @@ function openItemViewModal(item, isOwner) {
     </div>
   `);
 
-  modalContentEl.querySelectorAll('[data-quick-tier]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const targetTier = btn.dataset.quickTier;
-      if (item.tier === targetTier) return;
+  const assignQuickTier = async (targetTier) => {
+    if (item.tier === targetTier) return;
+    captureMoveSnapshot();
 
-      const allItems = activeListState.items;
-      const withoutMoved = allItems.filter((it) => String(it.id) !== String(item.id));
-      item.tier = targetTier;
+    const allItems = activeListState.items;
+    const withoutMoved = allItems.filter((it) => String(it.id) !== String(item.id));
+    item.tier = targetTier;
 
-      const targetGroup = withoutMoved.filter((it) => it.tier === targetTier);
-      const otherItems = withoutMoved.filter((it) => it.tier !== targetTier);
-      const nextItems = [...otherItems, ...targetGroup, item];
+    const targetGroup = withoutMoved.filter((it) => it.tier === targetTier);
+    const otherItems = withoutMoved.filter((it) => it.tier !== targetTier);
+    const nextItems = [...otherItems, ...targetGroup, item];
 
-      const allZoneIds = [...listTiers.map((r) => r.id), 'UNRANKED'];
-      const updates = [];
-      allZoneIds.forEach((zId) => {
-        nextItems
-          .filter((it) => it.tier === zId)
-          .forEach((it, idx) => {
-            it.position = idx + 1;
-            updates.push({ id: it.id, tier: zId, position: it.position });
-          });
-      });
+    const allZoneIds = [...listTiers.map((r) => r.id), 'UNRANKED'];
+    const updates = [];
+    allZoneIds.forEach((zId) => {
+      nextItems
+        .filter((it) => it.tier === zId)
+        .forEach((it, idx) => {
+          it.position = idx + 1;
+          updates.push({ id: it.id, tier: zId, position: it.position });
+        });
+    });
 
-      activeListState.items = nextItems;
-      renderListBoard();
+    activeListState.items = nextItems;
+    renderListBoard();
 
-      const targetZoneObj = quickZones.find((z) => z.id === targetTier);
-      const badgeEl = document.getElementById('modalTierBadge');
-      if (badgeEl && targetZoneObj) {
-        badgeEl.textContent = targetZoneObj.id === 'UNRANKED' ? tr('UNRANKED', 'В ПУЛЕ') : targetZoneObj.label;
-        badgeEl.style.background = targetZoneObj.color;
-        badgeEl.style.color = getContrastTextColor(targetZoneObj.color);
-      }
+    const targetZoneObj = quickZones.find((z) => z.id === targetTier);
+    const badgeEl = document.getElementById('modalTierBadge');
+    if (badgeEl && targetZoneObj) {
+      badgeEl.textContent = targetZoneObj.id === 'UNRANKED' ? tr('UNRANKED', 'В ПУЛЕ') : targetZoneObj.label;
+      badgeEl.style.background = targetZoneObj.color;
+      badgeEl.style.color = getContrastTextColor(targetZoneObj.color);
+    }
 
-      modalContentEl.querySelectorAll('[data-quick-tier]').forEach((b) => {
-        const z = quickZones.find((x) => x.id === b.dataset.quickTier);
-        const active = b.dataset.quickTier === targetTier;
-        b.classList.toggle('is-current', active);
-        if (active && z) {
-          b.style.background = z.color;
-          b.style.color = getContrastTextColor(z.color);
-        } else {
-          b.style.background = '#12141c';
-          b.style.color = '#d4d4d8';
-        }
-      });
-
-      notifySaveStatus('saving');
-      try {
-        await saveItemsOrder(updates);
-        notifySaveStatus('saved');
-      } catch (err) {
-        console.error(err);
-        notifySaveStatus('error');
+    modalContentEl.querySelectorAll('[data-quick-tier]').forEach((b) => {
+      const z = quickZones.find((x) => x.id === b.dataset.quickTier);
+      const active = b.dataset.quickTier === targetTier;
+      b.classList.toggle('is-current', active);
+      if (active && z) {
+        b.style.background = z.color;
+        b.style.color = getContrastTextColor(z.color);
+      } else {
+        b.style.background = '#12141c';
+        b.style.color = '#d4d4d8';
       }
     });
+
+    notifySaveStatus('saving');
+    try {
+      await saveItemsOrder(updates);
+      notifySaveStatus('saved', '', true);
+    } catch (err) {
+      console.error(err);
+      notifySaveStatus('error');
+    }
+  };
+
+  modalContentEl.querySelectorAll('[data-quick-tier]').forEach((btn) => {
+    btn.addEventListener('click', () => assignQuickTier(btn.dataset.quickTier));
   });
+
+  if (isOwner) {
+    const onKeyShortcut = (e) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+      if (e.key >= '1' && e.key <= '9') {
+        const idx = Number(e.key) - 1;
+        if (quickZones[idx]) {
+          e.preventDefault();
+          assignQuickTier(quickZones[idx].id);
+        }
+      } else if (e.key === '0') {
+        e.preventDefault();
+        assignQuickTier('UNRANKED');
+      }
+    };
+    document.addEventListener('keydown', onKeyShortcut);
+    activeModalCleanup = () => document.removeEventListener('keydown', onKeyShortcut);
+  }
 
   document.getElementById('editFromViewBtn')?.addEventListener('click', () => {
     openItemEditorModal(item);
@@ -2035,8 +2710,10 @@ async function exportBoardToPng() {
 }
 
 /* ---------- SINGLE TIER LIST VIEW (#/list/:id) ---------- */
-async function loadAndRenderList(id) {
+async function loadAndRenderList(id, autoCompareTargetId = null) {
   appEl.innerHTML = `<div class="state-box">${t('loading')}</div>`;
+  lastMoveSnapshot = null;
+
   try {
     const data = await fetchTierlistDetails(id);
     const visibility = getListVisibility(data.list);
@@ -2054,11 +2731,17 @@ async function loadAndRenderList(id) {
       return;
     }
 
+    const isSameList = activeListState?.list?.id === id;
     activeListState = {
       ...data,
-      selectedGenre: activeListState?.list?.id === id ? activeListState.selectedGenre : 'ALL'
+      selectedGenre: isSameList ? activeListState.selectedGenre : 'ALL',
+      boardSearch: isSameList ? activeListState.boardSearch || '' : ''
     };
     renderListBoard();
+
+    if (autoCompareTargetId && activeListState.items.length > 0) {
+      openCompareModal(autoCompareTargetId);
+    }
   } catch (err) {
     appEl.innerHTML = `
       <div class="section-head">
@@ -2098,7 +2781,7 @@ function renderCardHtml(item, isOwner) {
 }
 
 function renderListBoard() {
-  const { list, items, votes, comments = [], selectedGenre } = activeListState;
+  const { list, items, votes, comments = [], selectedGenre, boardSearch = '' } = activeListState;
   const isOwner = Boolean(currentUser && currentUser.id === list.user_id);
   const username = list.profiles?.username || 'user';
   const author = list.profiles?.display_name || username;
@@ -2107,10 +2790,13 @@ function renderListBoard() {
   const commentsEnabled = list.allow_comments === true;
 
   const allGenres = [...new Set(items.flatMap((i) => i.genres || []))];
-  const filteredItems =
-    selectedGenre === 'ALL'
-      ? items
-      : items.filter((i) => (i.genres || []).includes(selectedGenre));
+  const qBoard = boardSearch.trim().toLowerCase();
+
+  const filteredItems = items.filter((i) => {
+    if (selectedGenre !== 'ALL' && !(i.genres || []).includes(selectedGenre)) return false;
+    if (qBoard && !i.title.toLowerCase().includes(qBoard)) return false;
+    return true;
+  });
 
   const likesCount = votes.filter((v) => v.vote === 1).length;
   const isLiked = Boolean(currentUser && votes.some((v) => v.user_id === currentUser.id && v.vote === 1));
@@ -2120,17 +2806,29 @@ function renderListBoard() {
   const poolSizeClass =
     boardCardSize === 'M' ? 'unranked-pool--md' : boardCardSize === 'XL' ? 'unranked-pool--xl' : '';
 
-  const genresBar = allGenres.length
+  const showFilterBar = allGenres.length > 0 || items.length >= 8;
+  const genresBar = showFilterBar
     ? `<div class="filter-bar">
-         <div class="filter-bar__genres">
-           <button type="button" class="genre-chip ${selectedGenre === 'ALL' ? 'is-active' : ''}" data-genre="ALL">${t('allGenres')} (${items.length})</button>
-           ${allGenres
-             .map(
-               (g) =>
-                 `<button type="button" class="genre-chip ${selectedGenre === g ? 'is-active' : ''}" data-genre="${escapeHtml(g)}">${escapeHtml(g)}</button>`
-             )
-             .join('')}
-         </div>
+         ${
+           allGenres.length
+             ? `<div class="filter-bar__genres">
+                  <button type="button" class="genre-chip ${selectedGenre === 'ALL' ? 'is-active' : ''}" data-genre="ALL">${t('allGenres')} (${items.length})</button>
+                  ${allGenres
+                    .map(
+                      (g) =>
+                        `<button type="button" class="genre-chip ${selectedGenre === g ? 'is-active' : ''}" data-genre="${escapeHtml(g)}">${escapeHtml(g)}</button>`
+                    )
+                    .join('')}
+                </div>`
+             : `<div style="font-size:13px; color:#a1a1aa;">${tr('Filter cards on board:', 'Поиск карточки на доске:')}</div>`
+         }
+         ${
+           items.length >= 8
+             ? `<div style="min-width:200px; flex:0 1 260px;">
+                  <input type="search" id="boardSearchInput" class="feed-search" style="min-width:0;" value="${escapeHtml(boardSearch)}" placeholder="🔍 ${tr('Find on board...', 'Найти на доске...')}" />
+                </div>`
+             : ''
+         }
        </div>`
     : '';
 
@@ -2156,6 +2854,7 @@ function renderListBoard() {
     .join('');
 
   const unrankedItems = filteredItems.filter((i) => i.tier === 'UNRANKED');
+  const totalUnranked = items.filter((i) => i.tier === 'UNRANKED').length;
   const showUnrankedPool = isOwner || unrankedItems.length > 0;
   const unrankedHtml = showUnrankedPool
     ? `<div class="unranked-pool ${poolSizeClass}">
@@ -2165,9 +2864,18 @@ function renderListBoard() {
            </span>
            ${
              isOwner
-               ? `<button type="button" class="btn-hud" id="quickBatchBtn" style="min-height:36px; padding:6px 12px !important; border-color:rgba(204,255,0,0.45); color:#ccff00;">
-                    ⚡ ${tr('Quick Add to Pool', 'Быстро накидать')}
-                  </button>`
+               ? `<div class="unranked-pool__actions">
+                    ${
+                      totalUnranked > 0
+                        ? `<button type="button" class="btn-hud" id="roulettePoolBtn" style="min-height:36px; padding:6px 12px !important; border-color:rgba(0,229,255,0.55); color:#67e8f9;">
+                             🎲 ${tr('Roulette', 'Рулетка')}
+                           </button>`
+                        : ''
+                    }
+                    <button type="button" class="btn-hud" id="quickBatchBtn" style="min-height:36px; padding:6px 12px !important; border-color:rgba(204,255,0,0.45); color:#ccff00;">
+                      ⚡ ${tr('Quick Add to Pool', 'Быстро накидать')}
+                    </button>
+                  </div>`
                : ''
            }
          </div>
@@ -2229,6 +2937,8 @@ function renderListBoard() {
     'Нажми на карточку, чтобы перенести её в другой ряд или открыть отзыв (либо зажми пальцем для перетаскивания).'
   );
 
+  const isBoardFiltered = selectedGenre !== 'ALL' || Boolean(qBoard);
+
   appEl.innerHTML = `
     <div class="section-head">
       <div class="section-head__left">
@@ -2253,6 +2963,12 @@ function renderListBoard() {
             .join('')}
         </div>
         <button type="button" class="btn-hud like-btn ${isLiked ? 'is-liked' : ''}" id="likeBtn">♥ ${likesCount}</button>
+        ${
+          items.length
+            ? `<button type="button" class="btn-hud" id="compareListsBtn">🆚 ${tr('Compare', 'Сравнить')}</button>
+               <button type="button" class="btn-hud" id="boardStatsBtn">📊 ${tr('Stats', 'Статистика')}</button>`
+            : ''
+        }
         <button type="button" class="btn-hud" id="shareLinkBtn">🔗 ${tr('Share', 'Ссылка')}</button>
         <button type="button" class="btn-hud" id="exportPngBtn">⬇ PNG</button>
         ${
@@ -2293,6 +3009,18 @@ function renderListBoard() {
     });
   });
 
+  const boardSearchInp = document.getElementById('boardSearchInput');
+  boardSearchInp?.addEventListener('input', (e) => {
+    const pos = e.target.selectionStart || 0;
+    activeListState.boardSearch = e.target.value;
+    renderListBoard();
+    const nextInp = document.getElementById('boardSearchInput');
+    if (nextInp) {
+      nextInp.focus();
+      nextInp.setSelectionRange(pos, pos);
+    }
+  });
+
   let blockClickAfterTouchDrag = false;
   appEl.querySelectorAll('.tier-item').forEach((card) => {
     card.addEventListener('click', () => {
@@ -2305,11 +3033,16 @@ function renderListBoard() {
     });
   });
 
-  document.getElementById('shareLinkBtn')?.addEventListener('click', () => copyShareUrl());
+  document.getElementById('compareListsBtn')?.addEventListener('click', () => openCompareModal());
+  document.getElementById('boardStatsBtn')?.addEventListener('click', openBoardStatsModal);
+  document.getElementById('shareLinkBtn')?.addEventListener('click', () =>
+    copyShareUrl(getCleanListUrl(list.id))
+  );
   document.getElementById('exportPngBtn')?.addEventListener('click', exportBoardToPng);
   document.getElementById('templateListBtn')?.addEventListener('click', () => cloneCurrentTierlist(true));
   document.getElementById('cloneListBtn')?.addEventListener('click', () => cloneCurrentTierlist(false));
   document.getElementById('listSettingsBtn')?.addEventListener('click', openListSettingsModal);
+  document.getElementById('roulettePoolBtn')?.addEventListener('click', openRouletteModal);
   document.getElementById('quickBatchBtn')?.addEventListener('click', openQuickBatchModal);
   document.getElementById('addItemBtn')?.addEventListener('click', () => openItemEditorModal(null));
   document.getElementById('deleteListBtn')?.addEventListener('click', async () => {
@@ -2318,7 +3051,7 @@ function renderListBoard() {
     window.location.hash = '#/';
   });
 
-  if (isOwner && selectedGenre === 'ALL') {
+  if (isOwner && !isBoardFiltered) {
     let draggedEl = null;
 
     const getDragAfterElement = (zone, clientX, clientY) => {
@@ -2402,7 +3135,7 @@ function renderListBoard() {
         notifySaveStatus('saving');
         try {
           await saveItemsOrder(updates);
-          notifySaveStatus('saved');
+          notifySaveStatus('saved', '', true);
         } catch (err) {
           console.error(err);
           notifySaveStatus('error');
@@ -2436,6 +3169,7 @@ function renderListBoard() {
 
     appEl.querySelectorAll('.tier-item').forEach((card) => {
       card.addEventListener('dragstart', (e) => {
+        captureMoveSnapshot();
         draggedItemId = card.dataset.itemId;
         draggedEl = card;
         if (e.dataTransfer) {
@@ -2470,6 +3204,7 @@ function renderListBoard() {
           isTouchDragging = false;
 
           holdTimer = setTimeout(() => {
+            captureMoveSnapshot();
             isTouchDragging = true;
             blockClickAfterTouchDrag = true;
             draggedEl = card;
@@ -2576,7 +3311,7 @@ function renderListBoard() {
 /* ---------- ROUTER ---------- */
 function route() {
   const hash = window.location.hash || '#/';
-  const listMatch = hash.match(/^#\/list\/([0-9a-f-]+)$/i);
+  const listMatch = hash.match(/^#\/list\/([0-9a-f-]+)(?:\?(.*))?$/i);
   const userMatch = hash.match(/^#\/u\/([^/?#]+)$/i);
 
   if (hash === '#/privacy' || hash === '#/terms' || hash === '#/dmca') {
@@ -2584,7 +3319,11 @@ function route() {
     renderLegalView(hash.slice(2));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } else if (listMatch) {
-    loadAndRenderList(listMatch[1]);
+    const queryParams = new URLSearchParams(listMatch[2] || '');
+    const compareTargetId = extractTierlistId(
+      queryParams.get('compare') || queryParams.get('vs') || ''
+    );
+    loadAndRenderList(listMatch[1], compareTargetId);
   } else if (hash === '#/me') {
     activeListState = null;
     renderUserProfileView('__me__');

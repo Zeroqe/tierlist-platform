@@ -103,6 +103,54 @@ export async function fetchTierlistDetails(id) {
   };
 }
 
+export function extractTierlistId(input) {
+  const raw = String(input || '').trim();
+  if (!raw) return null;
+
+  const queryPart = raw.includes('?') ? raw.slice(raw.indexOf('?') + 1) : '';
+  if (queryPart) {
+    const params = new URLSearchParams(queryPart);
+    const paramVal =
+      params.get('compare') || params.get('vs') || params.get('list') || params.get('id');
+    if (paramVal) {
+      const paramUuid = paramVal.match(
+        /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+      );
+      if (paramUuid) return paramUuid[0].toLowerCase();
+    }
+  }
+
+  const uuidMatch = raw.match(
+    /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
+  );
+  if (uuidMatch) return uuidMatch[0].toLowerCase();
+
+  return null;
+}
+
+export async function fetchTierlistForCompare(id) {
+  const [listRes, itemsRes] = await Promise.all([
+    supabase
+      .from('tierlists')
+      .select('*, profiles:user_id ( username, display_name )')
+      .eq('id', id)
+      .single(),
+    supabase
+      .from('tier_items')
+      .select('*')
+      .eq('tierlist_id', id)
+      .order('position', { ascending: true })
+  ]);
+
+  if (listRes.error) throw listRes.error;
+  if (itemsRes.error) throw itemsRes.error;
+
+  return {
+    list: listRes.data,
+    items: itemsRes.data || []
+  };
+}
+
 export async function upsertTierItem(payload) {
   if (payload.id) {
     const { id, ...fields } = payload;
@@ -158,12 +206,12 @@ export async function toggleVote({ userId, tierlistId, currentVote, targetVote }
 
 export async function addComment({ userId, tierlistId, body }) {
   const { error } = await supabase
-    .from('comments')
+    .from('tierlist_comments')
     .insert({ user_id: userId, tierlist_id: tierlistId, body: body.trim() });
   if (error) throw error;
 }
 
 export async function deleteComment(id) {
-  const { error } = await supabase.from('comments').delete().eq('id', id);
+  const { error } = await supabase.from('tierlist_comments').delete().eq('id', id);
   if (error) throw error;
 }
