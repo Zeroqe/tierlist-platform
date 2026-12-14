@@ -70,6 +70,41 @@ function tr(enText, ruText) {
   return getLang() === 'ru' ? ruText : enText;
 }
 
+function isItemContain(item) {
+  return String(item?.image_url || '').includes('#contain');
+}
+
+function getCleanImageUrl(url) {
+  return String(url || '').replace(/#contain$/i, '').trim();
+}
+
+function applyImageFitTag(url, fit) {
+  const clean = getCleanImageUrl(url);
+  if (!clean) return null;
+  return fit === 'contain' ? `${clean}#contain` : clean;
+}
+
+function getThumbImageUrl(url) {
+  const clean = getCleanImageUrl(url);
+  if (!clean) return '';
+  if (clean.includes('media.rawg.io/media/games/')) {
+    return clean.replace('media.rawg.io/media/games/', 'media.rawg.io/media/resize/420/-/games/');
+  }
+  if (clean.includes('media.rawg.io/media/screenshots/')) {
+    return clean.replace('media.rawg.io/media/screenshots/', 'media.rawg.io/media/resize/420/-/screenshots/');
+  }
+  if (clean.includes('image.tmdb.org/t/p/original/')) {
+    return clean.replace('image.tmdb.org/t/p/original/', 'image.tmdb.org/t/p/w342/');
+  }
+  return clean;
+}
+
+function formatCssBgVar(url) {
+  if (!url) return '';
+  const safe = String(url).replace(/["\\]/g, '\\$&');
+  return `--bg-url: url("${safe}");`;
+}
+
 function getListTiers(list) {
   if (Array.isArray(list?.tiers) && list.tiers.length > 0) {
     return list.tiers;
@@ -530,7 +565,7 @@ function buildTierlistCardsHtml(lists) {
              ${[0, 1, 2, 3]
                .map((slot) =>
                  sortedThumbs[slot]
-                   ? `<div class="hud-card__thumb"><img src="${escapeHtml(sortedThumbs[slot].image_url)}" alt="" loading="lazy" /></div>`
+                   ? `<div class="hud-card__thumb"><img src="${escapeHtml(getThumbImageUrl(sortedThumbs[slot].image_url))}" alt="" loading="lazy" /></div>`
                    : `<div class="hud-card__thumb hud-card__thumb--empty">•</div>`
                )
                .join('')}
@@ -906,30 +941,28 @@ function openItemEditorModal(existingItem = null) {
     { id: 'UNRANKED', label: tr('Unranked Pool', 'Пул (без ряда)') }
   ];
 
+  const containChecked = isItemContain(existingItem);
+
   openModal(`
     <h2 class="modal__title" style="margin-bottom:16px;">${existingItem ? t('itemModalEdit') : t('itemModalAdd')}</h2>
 
-    ${
-      !existingItem
-        ? `<div style="margin-bottom:16px; padding:12px; border-radius:10px; background:rgba(204,255,0,0.06); border:1px solid rgba(204,255,0,0.3);">
-             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
-               <span style="font-size:13px; color:#ccff00; font-weight:700;">
-                 ⚡ ${tr('Auto-Fill Cover & Genres', 'Автопоиск обложки и жанров')}
-               </span>
-               <select id="mediaSearchSource" style="padding:6px 10px; font-size:13px; font-weight:600; border-radius:6px; background:#12141c; border:1px solid rgba(204,255,0,0.4); color:#ccff00;">
-                 <option value="Games" ${defaultSearchSource === 'Games' ? 'selected' : ''}>${t('catGames')}</option>
-                 <option value="Movies" ${defaultSearchSource === 'Movies' ? 'selected' : ''}>${t('catMovies')}</option>
-                 <option value="TV Series" ${defaultSearchSource === 'TV Series' ? 'selected' : ''}>${t('catSeries')}</option>
-               </select>
-             </div>
-             <div style="display:flex; gap:10px;">
-               <input type="text" id="mediaSearchInput" placeholder="${tr('Type title (game, movie, series)...', 'Введите название игры, фильма или сериала...')}" style="${inputStyle}" />
-               <button type="button" class="btn-hud" id="mediaSearchBtn" style="flex-shrink:0;">${tr('Search', 'Найти')}</button>
-             </div>
-             <div id="mediaSearchResults" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:10px;"></div>
-           </div>`
-        : ''
-    }
+    <div style="margin-bottom:16px; padding:12px; border-radius:10px; background:rgba(204,255,0,0.06); border:1px solid rgba(204,255,0,0.3);">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+        <span style="font-size:13px; color:#ccff00; font-weight:700;">
+          ⚡ ${tr('Auto-Fill Cover & Genres', 'Автопоиск обложки и жанров')}
+        </span>
+        <select id="mediaSearchSource" style="padding:6px 10px; font-size:13px; font-weight:600; border-radius:6px; background:#12141c; border:1px solid rgba(204,255,0,0.4); color:#ccff00;">
+          <option value="Games" ${defaultSearchSource === 'Games' ? 'selected' : ''}>${t('catGames')}</option>
+          <option value="Movies" ${defaultSearchSource === 'Movies' ? 'selected' : ''}>${t('catMovies')}</option>
+          <option value="TV Series" ${defaultSearchSource === 'TV Series' ? 'selected' : ''}>${t('catSeries')}</option>
+        </select>
+      </div>
+      <div style="display:flex; gap:10px;">
+        <input type="text" id="mediaSearchInput" value="${escapeHtml(existingItem?.title || '')}" placeholder="${tr('Type title (game, movie, series)...', 'Введите название игры, фильма или сериала...')}" style="${inputStyle}" />
+        <button type="button" class="btn-hud" id="mediaSearchBtn" style="flex-shrink:0;">${tr('Search', 'Найти')}</button>
+      </div>
+      <div id="mediaSearchResults" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:10px;"></div>
+    </div>
 
     <form id="itemEditorForm" style="display:flex; flex-direction:column; gap:12px;">
       <div style="display:grid; grid-template-columns: 1fr 150px; gap:10px;">
@@ -949,10 +982,19 @@ function openItemEditorModal(existingItem = null) {
           </select>
         </label>
       </div>
-      <label style="display:flex; flex-direction:column; gap:5px; font-size:14px;">
-        <span>${t('itemImageLabel')}</span>
-        <input type="url" name="image_url" placeholder="https://..." value="${escapeHtml(existingItem?.image_url || '')}" style="${inputStyle}" />
-      </label>
+      <div style="display:grid; grid-template-columns: 1fr 190px; gap:10px;">
+        <label style="display:flex; flex-direction:column; gap:5px; font-size:14px;">
+          <span>${t('itemImageLabel')}</span>
+          <input type="url" name="image_url" placeholder="https://..." value="${escapeHtml(getCleanImageUrl(existingItem?.image_url || ''))}" style="${inputStyle}" />
+        </label>
+        <label style="display:flex; flex-direction:column; gap:5px; font-size:14px;">
+          <span>${tr('Image Fit', 'Обрезка фото')}</span>
+          <select name="image_fit" style="${inputStyle}">
+            <option value="cover" ${!containChecked ? 'selected' : ''}>${tr('Fill (crop)', 'Обрезать (2:3)')}</option>
+            <option value="contain" ${containChecked ? 'selected' : ''}>${tr('Full (no crop)', 'Не обрезать')}</option>
+          </select>
+        </label>
+      </div>
       <label style="display:flex; flex-direction:column; gap:5px; font-size:14px;">
         <span>${t('itemGenresLabel')}</span>
         <input type="text" name="genres" placeholder="RPG, Action, Open World" value="${escapeHtml((existingItem?.genres || []).join(', '))}" style="${inputStyle}" />
@@ -1023,7 +1065,7 @@ function openItemEditorModal(existingItem = null) {
         if (!picked) return;
         const imgEl = btn.querySelector('img');
         formEl.elements.title.value = picked.title;
-        formEl.elements.image_url.value = imgEl?.src || picked.image_url;
+        formEl.elements.image_url.value = getCleanImageUrl(imgEl?.src || picked.image_url);
         if (picked.genres) formEl.elements.genres.value = picked.genres;
       });
     });
@@ -1047,6 +1089,7 @@ function openItemEditorModal(existingItem = null) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
     const tier = String(fd.get('tier'));
+    const imageFit = String(fd.get('image_fit') || 'cover');
     const genres = String(fd.get('genres') || '')
       .split(',')
       .map((g) => g.trim())
@@ -1060,7 +1103,7 @@ function openItemEditorModal(existingItem = null) {
         tierlist_id: list.id,
         tier,
         title: String(fd.get('title')).trim(),
-        image_url: String(fd.get('image_url') || '').trim() || null,
+        image_url: applyImageFitTag(String(fd.get('image_url') || ''), imageFit),
         genres,
         reason: String(fd.get('reason') || '').trim() || null,
         pros: String(fd.get('pros') || '').trim() || null,
@@ -1083,9 +1126,13 @@ function openItemViewModal(item, isOwner) {
   const badgeBg = tierObj ? tierObj.color : '#8e929f';
   const badgeFg = getContrastTextColor(badgeBg);
 
-  const poster = item.image_url
-    ? `<div class="modal__poster-box">
-         <img src="${escapeHtml(item.image_url)}" alt="${escapeHtml(item.title)}" class="modal__poster" />
+  const contain = isItemContain(item);
+  const cleanUrl = getCleanImageUrl(item.image_url);
+  const bgStyle = contain && cleanUrl ? `style='${formatCssBgVar(cleanUrl)}'` : '';
+
+  const poster = cleanUrl
+    ? `<div class="modal__poster-box ${contain ? 'is-landscape' : ''}" ${bgStyle}>
+         <img src="${escapeHtml(cleanUrl)}" alt="${escapeHtml(item.title)}" class="modal__poster" />
        </div>`
     : '';
 
@@ -1130,7 +1177,16 @@ function openItemViewModal(item, isOwner) {
         ${genresHtml}
         ${
           isOwner
-            ? `<button type="button" class="btn-hud" id="editFromViewBtn" style="margin-bottom:12px;">✎ ${t('editItemBtn')}</button>`
+            ? `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+                 <button type="button" class="btn-hud" id="editFromViewBtn">✎ ${t('editItemBtn')}</button>
+                 ${
+                   cleanUrl
+                     ? `<button type="button" class="btn-hud" id="toggleFitViewBtn">
+                          ${contain ? `⛶ ${tr('Crop to Fill', 'Обрезать (заполнить)')}` : `⤢ ${tr('Fit Full Image', 'Не обрезать (целиком)')}`}
+                        </button>`
+                     : ''
+                 }
+               </div>`
             : ''
         }
         <div class="modal__blocks">
@@ -1142,6 +1198,50 @@ function openItemViewModal(item, isOwner) {
 
   document.getElementById('editFromViewBtn')?.addEventListener('click', () => {
     openItemEditorModal(item);
+  });
+
+  document.getElementById('toggleFitViewBtn')?.addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    const nowContain = !isItemContain(item);
+    const nextUrl = applyImageFitTag(item.image_url, nowContain ? 'contain' : 'cover');
+    item.image_url = nextUrl;
+
+    const modalBox = modalContentEl.querySelector('.modal__poster-box');
+    if (modalBox) {
+      modalBox.classList.toggle('is-landscape', nowContain);
+      if (nowContain) {
+        modalBox.style.setProperty('--bg-url', `url("${cleanUrl}")`);
+      } else {
+        modalBox.style.removeProperty('--bg-url');
+      }
+    }
+
+    const boardCard = appEl.querySelector(`.tier-item[data-item-id="${item.id}"]`);
+    if (boardCard) {
+      boardCard.classList.toggle('is-landscape', nowContain);
+      if (nowContain) {
+        boardCard.style.setProperty('--bg-url', `url("${getThumbImageUrl(nextUrl)}")`);
+      } else {
+        boardCard.style.removeProperty('--bg-url');
+      }
+    }
+
+    btn.textContent = nowContain
+      ? `⛶ ${tr('Crop to Fill', 'Обрезать (заполнить)')}`
+      : `⤢ ${tr('Fit Full Image', 'Не обрезать (целиком)')}`;
+
+    upsertTierItem({
+      id: item.id,
+      tierlist_id: item.tierlist_id,
+      tier: item.tier,
+      title: item.title,
+      image_url: nextUrl,
+      genres: item.genres || [],
+      reason: item.reason || null,
+      pros: item.pros || null,
+      cons: item.cons || null,
+      position: item.position
+    }).catch((err) => console.error(err));
   });
 }
 
@@ -1215,7 +1315,7 @@ async function exportBoardToPng() {
       imgs.map(
         (img) =>
           new Promise((resolve) => {
-            const cleanUrl = img.src.replace(/^https?:\/\//, '');
+            const cleanUrl = img.src.replace(/^https?:\/\//, '').split('#')[0];
             const proxiedUrl = `https://wsrv.nl/?url=${encodeURIComponent(cleanUrl)}`;
             img.crossOrigin = 'anonymous';
             img.onload = resolve;
@@ -1267,14 +1367,28 @@ async function loadAndRenderList(id) {
 }
 
 function renderCardHtml(item, isOwner) {
-  const safeUrl = escapeHtml(item.image_url || '');
-  const media = item.image_url
-    ? `<img class="tier-item__img" src="${safeUrl}" alt="${escapeHtml(item.title)}" loading="lazy" />`
-    : `<div class="tier-item__fallback">${escapeHtml(item.title)}</div>`;
+  const rawUrl = String(item.image_url || '');
+  const cleanUrl = getCleanImageUrl(rawUrl);
+  const thumbUrl = getThumbImageUrl(rawUrl);
+  const contain = isItemContain(item);
+  const safeTitle = escapeHtml(item.title);
+  const bgStyle = contain && thumbUrl ? `style='${formatCssBgVar(thumbUrl)}'` : '';
+
+  const media = cleanUrl
+    ? `<img
+         class="tier-item__img"
+         src="${escapeHtml(thumbUrl)}"
+         data-orig="${escapeHtml(cleanUrl)}"
+         alt="${safeTitle}"
+         loading="lazy"
+         decoding="async"
+         onerror="if(this.dataset.orig && this.src!==this.dataset.orig){this.src=this.dataset.orig;return;}this.outerHTML='<div class=\\'tier-item__fallback\\'>${safeTitle.replace(/'/g, '&#39;')}</div>';"
+       />`
+    : `<div class="tier-item__fallback">${safeTitle}</div>`;
   return `
-    <div class="tier-item" data-item-id="${item.id}" draggable="${isOwner ? 'true' : 'false'}">
+    <div class="tier-item ${contain ? 'is-landscape' : ''}" data-item-id="${item.id}" draggable="${isOwner ? 'true' : 'false'}" ${bgStyle}>
       ${media}
-      <div class="tier-item__hint">${escapeHtml(item.title)}</div>
+      <div class="tier-item__hint">${safeTitle}</div>
     </div>
   `;
 }
@@ -1463,7 +1577,7 @@ function renderListBoard() {
 
   appEl.querySelectorAll('.tier-item').forEach((card) => {
     card.addEventListener('click', () => {
-      const item = items.find((i) => i.id === card.dataset.itemId);
+      const item = activeListState.items.find((i) => String(i.id) === String(card.dataset.itemId));
       if (item) openItemViewModal(item, isOwner);
     });
   });
@@ -1480,45 +1594,135 @@ function renderListBoard() {
   });
 
   if (isOwner && selectedGenre === 'ALL') {
-    appEl.querySelectorAll('.tier-item').forEach((card) => {
-      card.addEventListener('dragstart', () => {
-        draggedItemId = card.dataset.itemId;
-        card.classList.add('is-dragging');
+    let draggedEl = null;
+
+    const getDragAfterElement = (zone, clientX, clientY) => {
+      const siblings = Array.from(zone.querySelectorAll('.tier-item:not(.is-dragging)'));
+      for (const child of siblings) {
+        const box = child.getBoundingClientRect();
+        if (clientY < box.top - 4) {
+          return child;
+        }
+        if (clientY >= box.top - 4 && clientY <= box.bottom + 4) {
+          if (clientX < box.left + box.width / 2) {
+            return child;
+          }
+        }
+      }
+      return null;
+    };
+
+    const syncBoardCountersAndEmpty = () => {
+      appEl.querySelectorAll('.tier-row').forEach((rowEl) => {
+        const zone = rowEl.querySelector('[data-tier-dropzone]');
+        const countEl = rowEl.querySelector('.tier-row__count');
+        const count = zone ? zone.querySelectorAll('.tier-item').length : 0;
+        if (countEl) countEl.textContent = String(count);
+        if (zone) {
+          const emptyEl = zone.querySelector('.tier-row__empty');
+          if (count === 0 && !emptyEl) {
+            zone.innerHTML = `<div class="tier-row__empty">${t('emptyTier')}</div>`;
+          } else if (count > 0 && emptyEl) {
+            emptyEl.remove();
+          }
+        }
       });
+
+      const poolEl = appEl.querySelector('.unranked-pool');
+      if (poolEl) {
+        const zone = poolEl.querySelector('[data-tier-dropzone]');
+        const titleEl = poolEl.querySelector('.unranked-pool__title');
+        const count = zone ? zone.querySelectorAll('.tier-item').length : 0;
+        if (titleEl) {
+          titleEl.textContent = `${tr('Unranked Pool', 'Нераспределённые карточки')} (${count})`;
+        }
+        if (zone) {
+          const emptyEl = zone.querySelector('.tier-row__empty');
+          if (count === 0 && !emptyEl) {
+            zone.innerHTML = `<span class="tier-row__empty">${tr('Drop cards here or use Quick Add to collect items before ranking', 'Перетащи сюда карточки или нажми «Быстро накидать», чтобы собрать список перед оценкой')}</span>`;
+          } else if (count > 0 && emptyEl) {
+            emptyEl.remove();
+          }
+        }
+      }
+    };
+
+    appEl.querySelectorAll('.tier-item').forEach((card) => {
+      card.addEventListener('dragstart', (e) => {
+        draggedItemId = card.dataset.itemId;
+        draggedEl = card;
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', draggedItemId);
+        }
+        requestAnimationFrame(() => {
+          card.classList.add('is-dragging');
+        });
+      });
+
       card.addEventListener('dragend', () => {
         card.classList.remove('is-dragging');
+        appEl.querySelectorAll('.is-drag-over').forEach((el) => el.classList.remove('is-drag-over'));
+        draggedEl = null;
+        draggedItemId = null;
+
+        syncBoardCountersAndEmpty();
+
+        const itemMap = new Map(activeListState.items.map((it) => [String(it.id), it]));
+        const newOrderedItems = [];
+        const updates = [];
+
+        appEl.querySelectorAll('[data-tier-dropzone]').forEach((zone) => {
+          const zoneKey = zone.dataset.tierDropzone;
+          const zoneCards = Array.from(zone.querySelectorAll('.tier-item'));
+          zoneCards.forEach((el, idx) => {
+            const it = itemMap.get(String(el.dataset.itemId));
+            if (it) {
+              it.tier = zoneKey;
+              it.position = idx + 1;
+              newOrderedItems.push(it);
+              updates.push({ id: it.id, tier: zoneKey, position: it.position });
+            }
+          });
+        });
+
+        activeListState.items.forEach((it) => {
+          if (!newOrderedItems.includes(it)) newOrderedItems.push(it);
+        });
+        activeListState.items = newOrderedItems;
+
+        if (updates.length) {
+          saveItemsOrder(updates).catch((err) => console.error(err));
+        }
       });
     });
 
-    const allZones = [...listTiers.map((r) => r.id), 'UNRANKED'];
+    appEl.querySelectorAll('.tier-row, .unranked-pool').forEach((container) => {
+      const zone = container.querySelector('[data-tier-dropzone]');
+      if (!zone) return;
 
-    appEl.querySelectorAll('[data-tier-dropzone]').forEach((zone) => {
-      zone.addEventListener('dragover', (e) => e.preventDefault());
-      zone.addEventListener('drop', async (e) => {
+      container.addEventListener('dragover', (e) => {
         e.preventDefault();
-        if (!draggedItemId) return;
-        const targetTier = zone.dataset.tierDropzone;
-        const moved = items.find((i) => i.id === draggedItemId);
-        draggedItemId = null;
-        if (!moved) return;
+        if (!draggedEl) return;
 
-        const remaining = items.filter((i) => i.id !== moved.id);
-        moved.tier = targetTier;
-        remaining.push(moved);
-
-        const updates = [];
-        allZones.forEach((zoneKey) => {
-          remaining
-            .filter((i) => i.tier === zoneKey)
-            .forEach((item, index) => {
-              item.position = index + 1;
-              updates.push({ id: item.id, tier: zoneKey, position: item.position });
-            });
+        appEl.querySelectorAll('.is-drag-over').forEach((el) => {
+          if (el !== container) el.classList.remove('is-drag-over');
         });
+        container.classList.add('is-drag-over');
 
-        activeListState.items = remaining;
-        renderListBoard();
-        await saveItemsOrder(updates);
+        zone.querySelector('.tier-row__empty')?.remove();
+        const afterEl = getDragAfterElement(zone, e.clientX, e.clientY);
+        if (afterEl == null) {
+          if (zone.lastElementChild !== draggedEl) {
+            zone.appendChild(draggedEl);
+          }
+        } else if (afterEl !== draggedEl && draggedEl.nextElementSibling !== afterEl) {
+          zone.insertBefore(draggedEl, afterEl);
+        }
+      });
+
+      container.addEventListener('drop', (e) => {
+        e.preventDefault();
       });
     });
   }

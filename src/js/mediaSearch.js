@@ -32,7 +32,14 @@ async function getTmdbGenreMap(lang) {
   return map;
 }
 
-/* Поиск вертикальных постеров Steam 600x900 через CheapShark (без ключа и без CORS) */
+function normalizeTitle(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/['’`]/g, '')
+    .replace(/[^a-z0-9а-яё]/gi, '');
+}
+
+/* Поиск вертикальных постеров Steam 600x900 только по точному совпадению названия */
 async function fetchSteamPosterMap(query) {
   try {
     const res = await fetch(
@@ -44,8 +51,8 @@ async function fetchSteamPosterMap(query) {
 
     for (const item of list) {
       if (!item.steamAppID || !item.external) continue;
-      const norm = item.external.toLowerCase().replace(/[^a-z0-9]/g, '');
-      if (!map[norm]) {
+      const norm = normalizeTitle(item.external);
+      if (norm && !map[norm]) {
         map[norm] = `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${item.steamAppID}/library_600x900.jpg`;
       }
     }
@@ -60,7 +67,7 @@ export async function searchMedia(query, category = 'Games') {
   if (q.length < 2) return [];
   const lang = getLang();
 
-  // 1. ИГРЫ -> RAWG (жанры + метаданные) + Steam 600x900 (вертикальные обложки)
+  // 1. ИГРЫ -> RAWG + точный матч со Steam 600x900
   if (category === 'Games') {
     if (!RAWG_KEY) {
       console.warn('Missing VITE_RAWG_API_KEY in .env');
@@ -75,18 +82,9 @@ export async function searchMedia(query, category = 'Games') {
     if (!rawgRes.ok) return [];
     const data = await rawgRes.json();
 
-    const steamEntries = Object.entries(steamMap);
-
     return (data.results || []).map((game) => {
-      const normName = game.name.toLowerCase().replace(/[^a-z0-9]/g, '');
-      let verticalPoster = steamMap[normName] || '';
-
-      if (!verticalPoster && normName.length >= 3) {
-        const matched = steamEntries.find(
-          ([k]) => k.includes(normName) || normName.includes(k)
-        );
-        if (matched) verticalPoster = matched[1];
-      }
+      const normName = normalizeTitle(game.name);
+      const verticalPoster = steamMap[normName] || '';
 
       return {
         title: game.name,
@@ -98,7 +96,7 @@ export async function searchMedia(query, category = 'Games') {
     });
   }
 
-  // 2. ФИЛЬМЫ И СЕРИАЛЫ -> TMDB API (уже вертикальные постеры w500)
+  // 2. ФИЛЬМЫ И СЕРИАЛЫ -> TMDB API
   if (!TMDB_KEY) {
     console.warn('Missing VITE_TMDB_API_KEY in .env');
     return [];

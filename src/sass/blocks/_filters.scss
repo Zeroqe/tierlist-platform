@@ -19,37 +19,37 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 16px !important;
     margin-bottom: 10px;
-    padding: 12px 14px;
+    padding: 16px 18px !important;
     background: rgba(255, 255, 255, 0.03);
     border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 10px;
+    border-radius: 12px !important;
 
     &__genres {
         display: flex;
         flex-wrap: wrap;
-        gap: 6px;
+        gap: 8px !important;
         flex: 1;
     }
 
     &__controls {
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 10px !important;
     }
 }
 
 .genre-chip {
-    padding: 5px 11px;
-    font-size: 12px;
-    font-weight: 500;
+    padding: 8px 16px !important;
+    font-size: 14px !important;
+    font-weight: 600 !important;
     color: #d4d4d8;
     background: rgba(255, 255, 255, 0.05);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 999px;
     cursor: pointer;
-    transition: 0.15s ease;
+    transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 
     &:hover {
         border-color: rgba(204, 255, 0, 0.5);
@@ -72,26 +72,23 @@
     color: var(--text-secondary, #a1a1aa);
 
     &__select {
-        padding: 6px 10px;
-        font-size: 12px;
+        padding: 10px 14px !important;
+        font-size: 14px !important;
+        font-weight: 600;
         color: #fff;
         background: #12141c;
-        border: 1px solid rgba(255, 255, 255, 0.15);
-        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.22) !important;
+        border-radius: 8px !important;
+        min-height: 42px;
         cursor: pointer;
     }
 }
 
-/* Подсказка и состояние перетаскивания карточек */
+/* Подсказка перетаскивания карточек */
 .drag-hint {
     margin: 0 0 12px;
     font-size: 12px;
     color: var(--text-secondary, #8e929f);
-}
-
-.tier-item.is-dragging {
-    opacity: 0.4;
-    outline: 2px dashed #ccff00;
 }
 
 /* Увеличенные постеры в модалке */
@@ -112,12 +109,14 @@
 }
 
 .modal__poster-box {
+    position: relative;
     width: 260px !important;
     min-width: 260px !important;
     height: 390px !important;
     border-radius: 10px;
     overflow: hidden;
     flex-shrink: 0;
+    background: #12141c;
 
     @media (max-width: 640px) {
         width: 210px !important;
@@ -130,6 +129,7 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+    display: block;
 }
 
 .modal__meta {
@@ -167,26 +167,6 @@
     gap: 0.45rem;
 }
 
-.filter-bar {
-    padding: 16px 18px !important;
-    gap: 16px !important;
-    border-radius: 12px !important;
-
-    &__genres {
-        gap: 8px !important;
-    }
-
-    &__controls {
-        gap: 10px !important;
-    }
-}
-
-.genre-chip {
-    padding: 8px 16px !important;
-    font-size: 14px !important;
-    font-weight: 600 !important;
-}
-
 .feed-search {
     padding: 10px 14px;
     font-size: 14px;
@@ -212,15 +192,6 @@
         width: 100%;
         min-width: 0;
     }
-}
-
-.sort-control__select {
-    padding: 10px 14px !important;
-    font-size: 14px !important;
-    font-weight: 600;
-    border-radius: 8px !important;
-    min-height: 42px;
-    border-color: rgba(255, 255, 255, 0.22) !important;
 }
 
 .hud-card__footer {
@@ -274,6 +245,7 @@
 /* Адаптивная ширина и шрифт для кастомных названий рядов */
 .tier-row {
     grid-template-columns: minmax(110px, 165px) 1fr !important;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
 
     @media (max-width: 600px) {
         grid-template-columns: 1fr !important;
@@ -286,15 +258,26 @@
         line-height: 1.15;
         padding: 0.85rem 0.65rem !important;
     }
+
+    &.is-drag-over {
+        border-color: #ccff00 !important;
+        background: rgba(204, 255, 0, 0.05) !important;
+    }
 }
 
-/* Нижний пул нераспределённых карточек (Unranked Pool) с фиксированными размерами карточек */
+/* Нижний пул нераспределённых карточек (Unranked Pool) */
 .unranked-pool {
     margin-top: 22px;
     background: rgba(255, 255, 255, 0.02);
     border: 1px dashed rgba(204, 255, 0, 0.35);
     border-radius: 12px;
     padding: 16px;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+
+    &.is-drag-over {
+        border-color: #ccff00 !important;
+        background: rgba(204, 255, 0, 0.05) !important;
+    }
 
     &__head {
         display: flex;
@@ -322,7 +305,6 @@
         align-items: center;
     }
 
-    /* Размеры карточек внутри пула (по умолчанию L) */
     .tier-item {
         width: 96px;
         height: 138px;
@@ -342,15 +324,68 @@
         display: block;
     }
 
-    /* Режим M */
     &--md .tier-item {
         width: 74px;
         height: 106px;
     }
 
-    /* Режим XL */
     &--xl .tier-item {
         width: 126px;
         height: 180px;
+    }
+}
+
+/* Карточки тир-листа */
+.tier-item {
+    transition: transform 0.14s ease, border-color 0.14s ease;
+
+    &:hover {
+        transform: translateY(-3px);
+        border-color: #ccff00;
+    }
+
+    &.is-dragging {
+        opacity: 0.35;
+        transform: scale(0.95);
+        outline: 2px dashed #ccff00;
+    }
+
+    .tier-item__img,
+    .tier-item__hint,
+    .tier-item__fallback {
+        pointer-events: none;
+    }
+
+    .tier-item__hint {
+        z-index: 2;
+    }
+}
+
+/* Режим «Не обрезать»: вписываем картинку целиком поверх размытой подложки её же обложки */
+.tier-item.is-landscape,
+.modal__poster-box.is-landscape {
+    position: relative;
+    overflow: hidden;
+    background: #12141c;
+
+    &::before {
+        content: "";
+        position: absolute;
+        inset: -12px;
+        background-image: var(--bg-url);
+        background-size: cover;
+        background-position: center;
+        filter: blur(10px) brightness(0.45);
+        z-index: 0;
+        pointer-events: none;
+    }
+
+    .tier-item__img,
+    .modal__poster {
+        position: relative;
+        z-index: 1;
+        width: 100% !important;
+        height: 100% !important;
+        object-fit: contain !important;
     }
 }
