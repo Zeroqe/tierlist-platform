@@ -19,7 +19,7 @@ import {
   deleteComment
 } from './supabase.js';
 
-const LEGAL_CONTACT_EMAIL = 'legal@tierlist.app';
+const LEGAL_CONTACT_EMAIL = 'tierlist.app.legal@gmail.com';
 
 const DEFAULT_TIERS = [
   { id: 'S', label: 'S', color: '#ccff00' },
@@ -74,6 +74,34 @@ function tr(enText, ruText) {
   return getLang() === 'ru' ? ruText : enText;
 }
 
+function getListVisibility(list) {
+  if (list?.visibility === 'public' || list?.visibility === 'unlisted' || list?.visibility === 'private') {
+    return list.visibility;
+  }
+  return list?.is_public === false ? 'unlisted' : 'public';
+}
+
+function getVisibilityBadgeHtml(visibility, extraStyle = '') {
+  const styleAttr = extraStyle ? `style="${extraStyle}"` : '';
+  if (visibility === 'private') {
+    return `<span class="hud-card__badge-private" ${styleAttr}>🔒 ${tr('Private', 'Закрытый')}</span>`;
+  }
+  if (visibility === 'unlisted') {
+    return `<span class="hud-card__badge-unlisted" ${styleAttr}>🔗 ${tr('Link only', 'По ссылке')}</span>`;
+  }
+  return '';
+}
+
+function copyShareUrl(url = window.location.href) {
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(url).then(() => {
+      notifySaveStatus('saved', `✓ ${tr('Link copied!', 'Ссылка скопирована!')}`);
+    });
+  } else {
+    prompt(tr('Copy link:', 'Скопируй ссылку:'), url);
+  }
+}
+
 /* ---------- МОДАЛКА С ПОНЯТНОЙ ИНСТРУКЦИЕЙ ДЛЯ ВСЕХ ---------- */
 function openHowToUseModal() {
   openModal(`
@@ -83,7 +111,7 @@ function openHowToUseModal() {
     <p style="font-size:13px; color:#a1a1aa; margin:0 0 16px;">
       ${tr(
         'Everything you can do here — from creating your own tier list in 1 minute to ranking your friend’s list.',
-        'Краткая шпаргалка: как за минуту собрать свой тир-лист, красиво оформить обложки или пройти список друга.'
+        'Краткая шпаргалка: как за минуту собрать свой тир-лист, настроить доступ или пройти список друга.'
       )}
     </p>
 
@@ -91,12 +119,12 @@ function openHowToUseModal() {
       <div class="guide-step">
         <div class="guide-step__head">
           <span class="guide-step__num">1</span>
-          <span class="guide-step__title">${tr('Create a List', 'Создай свой тир-лист')}</span>
+          <span class="guide-step__title">${tr('Create & Privacy Modes', 'Создай список и выбери доступ')}</span>
         </div>
         <ul class="guide-step__list">
           <li>${tr('Click <strong>Sign In</strong> in the top-right corner and register in 10 seconds.', 'Нажми <strong>Войти</strong> в правом верхнем углу и зарегистрируйся за 10 секунд.')}</li>
-          <li>${tr('Click <strong>+ Create Tier List</strong>, enter a title, and pick a category (Games, Movies, TV Series, Other).', 'Нажми <strong>+ Создать тир-лист</strong>, введи название и выбери категорию.')}</li>
-          <li>${tr('Uncheck <strong>Public list</strong> if you want the list to be accessible only by direct link.', 'Убери галочку <strong>Публичный список</strong>, если хочешь сделать его закрытым (только по ссылке).')}</li>
+          <li>${tr('Click <strong>+ Create Tier List</strong>, enter a title, and pick a category.', 'Нажми <strong>+ Создать тир-лист</strong>, введи название и выбери категорию.')}</li>
+          <li>${tr('Choose visibility: <strong>Public</strong> (in feed), <strong>Link only</strong> (hidden from feed, open by link), or <strong>Private</strong> (only you).', 'Выбери доступ: <strong>Открытый</strong> (виден всем), <strong>По ссылке</strong> (скрыт из ленты, открывается по ссылке) или <strong>Закрытый</strong> (только для тебя).')}</li>
         </ul>
       </div>
 
@@ -217,7 +245,7 @@ function renderLegalView(docType) {
       <h2>1. Information We Collect</h2>
       <ul>
         <li><strong>Account Data:</strong> When you create an account, we store your email address, username, and optional profile bio via Supabase Authentication.</li>
-        <li><strong>User Content:</strong> Tier lists, ratings, reviews, comments, and images you upload or link to your lists.</li>
+        <li><strong>User Content:</strong> Tier lists, ratings, reviews, and images you upload or link to your lists.</li>
         <li><strong>Local Preferences:</strong> We use browser <code>localStorage</code> strictly to remember your selected language (EN/RU) and card size settings. We do not use invasive advertising trackers.</li>
       </ul>
 
@@ -225,7 +253,7 @@ function renderLegalView(docType) {
       <p>Data is used solely to operate the service, authenticate your account, and display public tier lists in the community feed. Infrastructure and security are provided by <strong>Cloudflare</strong> (CDN &amp; DDoS protection) and <strong>Supabase</strong> (database &amp; authentication).</p>
 
       <h2>3. Data Sharing &amp; Your Rights</h2>
-      <p>We never sell, rent, or trade your personal information to third parties. You can edit or delete your tier lists and comments at any time directly through the interface. To request complete deletion of your account, contact us at <strong>${email}</strong>.</p>
+      <p>We never sell, rent, or trade your personal information to third parties. You can edit or delete your tier lists at any time directly through the interface. To request complete deletion of your account, contact us at <strong>${email}</strong>.</p>
       `,
       `
       <span class="legal-card__updated">Актуально на 2026 год • ${brand}</span>
@@ -234,7 +262,7 @@ function renderLegalView(docType) {
       <h2>1. Какие данные мы собираем</h2>
       <ul>
         <li><strong>Данные аккаунта:</strong> при регистрации сохраняются ваш email, никнейм и описание профиля через систему аутентификации Supabase.</li>
-        <li><strong>Пользовательский контент:</strong> созданные вами тир-листы, оценки, отзывы, комментарии и добавленные изображения.</li>
+        <li><strong>Пользовательский контент:</strong> созданные вами тир-листы, оценки, отзывы и добавленные изображения.</li>
         <li><strong>Локальные настройки:</strong> браузерный <code>localStorage</code> используется исключительно для сохранения выбранного языка (EN/RU) и размера карточек. Мы не используем рекламные трекеры.</li>
       </ul>
 
@@ -242,7 +270,7 @@ function renderLegalView(docType) {
       <p>Данные используются только для работы функционала сайта, авторизации и отображения публичных списков. Защита трафика и хранение данных обеспечиваются инфраструктурой <strong>Cloudflare</strong> и <strong>Supabase</strong>.</p>
 
       <h2>3. Передача данных и ваши права</h2>
-      <p>Мы не продаём и не передаём ваши персональные данные третьим лицам. Вы можете в любой момент редактировать или удалять свои списки и комментарии в интерфейсе сайта. Для полного удаления аккаунта напишите на <strong>${email}</strong>.</p>
+      <p>Мы не продаём и не передаём ваши персональные данные третьим лицам. Вы можете в любой момент редактировать или удалять свои списки в интерфейсе сайта. Для полного удаления аккаунта напишите на <strong>${email}</strong>.</p>
       `
     );
   } else if (docType === 'terms') {
@@ -650,9 +678,13 @@ function openCreateTierlistModal() {
           <option value="Other">${t('catOther')}</option>
         </select>
       </label>
-      <label style="display:flex; align-items:center; gap:10px; font-size:14px; cursor:pointer; padding:4px 0;">
-        <input type="checkbox" name="is_public" checked style="width:18px; height:18px; accent-color:#ccff00;" />
-        <span>${tr('Public list (visible in community feed)', 'Публичный список (виден всем в общей ленте)')}</span>
+      <label style="display:flex; flex-direction:column; gap:6px; font-size:14px;">
+        <span>${tr('Access / Visibility', 'Доступ к тир-листу')}</span>
+        <select name="visibility" style="${inputStyle}">
+          <option value="public">🌐 ${tr('Public (visible to everyone in feed & profile)', 'Открытый (виден всем в общей ленте и профиле)')}</option>
+          <option value="unlisted">🔗 ${tr('Link only (hidden from feed, anyone with link can open)', 'Только по ссылке (скрыт из ленты, доступен по прямой ссылке)')}</option>
+          <option value="private">🔒 ${tr('Private (visible only to you)', 'Закрытый (виден только тебе)')}</option>
+        </select>
       </label>
       <div id="createError" style="color:#ff5c5c; font-size:14px;"></div>
       <div style="display:flex; gap:12px; margin-top:4px;">
@@ -673,10 +705,11 @@ function openCreateTierlistModal() {
         category: String(fd.get('category'))
       });
 
-      const isPublic = fd.get('is_public') === 'on';
-      if (!isPublic) {
-        await supabase.from('tierlists').update({ is_public: false }).eq('id', created.id);
-      }
+      const visibility = String(fd.get('visibility') || 'public');
+      await supabase
+        .from('tierlists')
+        .update({ visibility, is_public: visibility === 'public', allow_comments: false })
+        .eq('id', created.id);
 
       closeModal();
       window.location.hash = `#/list/${created.id}`;
@@ -689,6 +722,7 @@ function openCreateTierlistModal() {
 /* ---------- LIST SETTINGS MODAL ---------- */
 function openListSettingsModal() {
   const { list } = activeListState;
+  const currentVisibility = getListVisibility(list);
   let draftTiers = getListTiers(list).map((tObj) => ({ ...tObj }));
 
   const inputStyle =
@@ -713,9 +747,23 @@ function openListSettingsModal() {
         </label>
       </div>
 
+      <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap;">
+        <label style="display:flex; flex-direction:column; gap:5px; font-size:13px; flex:1; min-width:220px;">
+          <span>${tr('Access / Visibility', 'Доступ к тир-листу')}</span>
+          <select name="visibility" style="${inputStyle}">
+            <option value="public" ${currentVisibility === 'public' ? 'selected' : ''}>🌐 ${tr('Public (visible in feed & profile)', 'Открытый (виден всем в ленте и профиле)')}</option>
+            <option value="unlisted" ${currentVisibility === 'unlisted' ? 'selected' : ''}>🔗 ${tr('Link only (hidden from feed, open by link)', 'Только по ссылке (скрыт из ленты, доступен по ссылке)')}</option>
+            <option value="private" ${currentVisibility === 'private' ? 'selected' : ''}>🔒 ${tr('Private (only you can view)', 'Закрытый (виден только тебе)')}</option>
+          </select>
+        </label>
+        <button type="button" class="btn-hud" id="copySettingsLinkBtn" style="min-height:40px; padding:6px 12px !important;">
+          🔗 ${tr('Copy link', 'Скопировать ссылку')}
+        </button>
+      </div>
+
       <label style="display:flex; align-items:center; gap:10px; font-size:14px; cursor:pointer;">
-        <input type="checkbox" name="is_public" ${list.is_public !== false ? 'checked' : ''} style="width:18px; height:18px; accent-color:#ccff00;" />
-        <span>${tr('Public list (visible in community feed)', 'Публичный список (виден всем в общей ленте)')}</span>
+        <input type="checkbox" name="allow_comments" ${list.allow_comments === true ? 'checked' : ''} style="width:18px; height:18px; accent-color:#ccff00;" />
+        <span>${tr('Allow comments under this tier list', 'Разрешить комментарии под этим тир-листом')}</span>
       </label>
 
       <div style="border-top:1px solid rgba(255,255,255,0.1); padding-top:12px;">
@@ -746,6 +794,8 @@ function openListSettingsModal() {
       </div>
     </form>
   `);
+
+  document.getElementById('copySettingsLinkBtn')?.addEventListener('click', () => copyShareUrl());
 
   const rowsListEl = document.getElementById('tierRowsEditorList');
   const addRowBtn = document.getElementById('addTierRowBtn');
@@ -840,7 +890,8 @@ function openListSettingsModal() {
     const fd = new FormData(e.currentTarget);
     const title = String(fd.get('title')).trim();
     const category = String(fd.get('category'));
-    const isPublic = fd.get('is_public') === 'on';
+    const visibility = String(fd.get('visibility') || 'public');
+    const allowComments = fd.get('allow_comments') === 'on';
 
     const cleanedTiers = draftTiers.map((r) => ({
       id: r.id,
@@ -861,7 +912,14 @@ function openListSettingsModal() {
 
     const { error } = await supabase
       .from('tierlists')
-      .update({ title, category, is_public: isPublic, tiers: cleanedTiers })
+      .update({
+        title,
+        category,
+        visibility,
+        is_public: visibility === 'public',
+        allow_comments: allowComments,
+        tiers: cleanedTiers
+      })
       .eq('id', list.id);
 
     if (error) {
@@ -929,8 +987,8 @@ function buildTierlistCardsHtml(lists) {
       const username = list.profiles?.username || 'user';
       const author = list.profiles?.display_name || username;
       const count = getListItemsCount(list);
-      const score = (list.tierlist_votes || []).reduce((acc, v) => acc + v.vote, 0);
-      const scoreBadge = score !== 0 ? ` • ${score > 0 ? '+' + score : score} ★` : '';
+      const likes = (list.tierlist_votes || []).filter((v) => v.vote === 1).length;
+      const likesBadge = likes > 0 ? ` • ♥ ${likes}` : '';
 
       const listTiers = getListTiers(list);
       const weightMap = Object.fromEntries(listTiers.map((r, i) => [r.id, i]));
@@ -952,10 +1010,7 @@ function buildTierlistCardsHtml(lists) {
            </div>`
         : '';
 
-      const privateTag =
-        list.is_public === false
-          ? `<span class="hud-card__badge-private">🔒 ${tr('Private', 'Приватный')}</span>`
-          : '';
+      const visBadge = getVisibilityBadgeHtml(getListVisibility(list));
 
       return `
         <div class="hud-card" data-open-list="${list.id}" style="cursor:pointer;">
@@ -963,7 +1018,7 @@ function buildTierlistCardsHtml(lists) {
             <div class="hud-card__top">
               <span class="hud-card__num">#${num}</span>
               <div style="display:flex; align-items:center; gap:6px;">
-                ${privateTag}
+                ${visBadge}
                 <span class="hud-card__meta">${escapeHtml(formatCategory(list.category))}</span>
               </div>
             </div>
@@ -974,7 +1029,7 @@ function buildTierlistCardsHtml(lists) {
             <span>
               ${t('byAuthor')}
               <a href="#/u/${encodeURIComponent(username)}" data-author-link style="color:#ccff00; text-decoration:none;">${escapeHtml(author)}</a>
-              • ${count} ${t('itemsCount')}${scoreBadge}
+              • ${count} ${t('itemsCount')}${likesBadge}
             </span>
             <span class="hud-card__arrow">→</span>
           </div>
@@ -1050,7 +1105,7 @@ async function renderFeedView() {
         />
         <select id="feedSortSelect" class="sort-control__select">
           <option value="newest" ${feedState.sort === 'newest' ? 'selected' : ''}>${tr('Newest', 'Сначала новые')}</option>
-          <option value="top" ${feedState.sort === 'top' ? 'selected' : ''}>${tr('Top Voted', 'По рейтингу')}</option>
+          <option value="top" ${feedState.sort === 'top' ? 'selected' : ''}>${tr('Most Liked', 'По лайкам')}</option>
           <option value="items" ${feedState.sort === 'items' ? 'selected' : ''}>${tr('Most Items', 'По кол-ву карточек')}</option>
         </select>
       </div>
@@ -1068,7 +1123,8 @@ async function renderFeedView() {
   document.getElementById('createTierlistBtn')?.addEventListener('click', openCreateTierlistModal);
 
   try {
-    const allLists = await fetchPublicTierlists();
+    const rawLists = await fetchPublicTierlists();
+    const allLists = rawLists.filter((list) => getListVisibility(list) === 'public');
 
     const applyFeedFilters = () => {
       const bodyEl = document.getElementById('feedBody');
@@ -1085,9 +1141,9 @@ async function renderFeedView() {
 
       if (feedState.sort === 'top') {
         filtered = [...filtered].sort((a, b) => {
-          const sa = (a.tierlist_votes || []).reduce((acc, v) => acc + v.vote, 0);
-          const sb = (b.tierlist_votes || []).reduce((acc, v) => acc + v.vote, 0);
-          return sb - sa;
+          const la = (a.tierlist_votes || []).filter((v) => v.vote === 1).length;
+          const lb = (b.tierlist_votes || []).filter((v) => v.vote === 1).length;
+          return lb - la;
         });
       } else if (feedState.sort === 'items') {
         filtered = [...filtered].sort((a, b) => getListItemsCount(b) - getListItemsCount(a));
@@ -1165,7 +1221,7 @@ async function renderUserProfileView(usernameOrSelf) {
     let listsQuery = supabase
       .from('tierlists')
       .select(`
-        id, title, category, is_public, tiers, created_at,
+        id, title, category, is_public, visibility, allow_comments, tiers, created_at,
         profiles:user_id ( username, display_name ),
         tier_items ( image_url, tier, position ),
         tierlist_votes ( vote )
@@ -1177,12 +1233,16 @@ async function renderUserProfileView(usernameOrSelf) {
       listsQuery = listsQuery.eq('is_public', true);
     }
 
-    const { data: lists, error: listErr } = await listsQuery;
+    const { data: rawLists, error: listErr } = await listsQuery;
     if (listErr) throw listErr;
 
-    const totalItems = (lists || []).reduce((acc, l) => acc + getListItemsCount(l), 0);
-    const totalScore = (lists || []).reduce(
-      (acc, l) => acc + (l.tierlist_votes || []).reduce((s, v) => s + v.vote, 0),
+    const lists = isOwnProfile
+      ? rawLists || []
+      : (rawLists || []).filter((l) => getListVisibility(l) === 'public');
+
+    const totalItems = lists.reduce((acc, l) => acc + getListItemsCount(l), 0);
+    const totalLikes = lists.reduce(
+      (acc, l) => acc + (l.tierlist_votes || []).filter((v) => v.vote === 1).length,
       0
     );
 
@@ -1193,7 +1253,7 @@ async function renderUserProfileView(usernameOrSelf) {
           <div>
             <h1 class="section-head__title">${escapeHtml(profile.display_name || profile.username)}</h1>
             <span class="section-head__tag">
-              @${escapeHtml(profile.username)} • ${(lists || []).length} ${tr('lists', 'списков')} • ${totalItems} ${t('itemsCount')} • ${totalScore >= 0 ? '+' + totalScore : totalScore} ★
+              @${escapeHtml(profile.username)} • ${lists.length} ${tr('lists', 'списков')} • ${totalItems} ${t('itemsCount')} • ♥ ${totalLikes}
             </span>
             ${profile.bio ? `<p style="margin:6px 0 0; font-size:14px; color:#a1a1aa; max-width:600px;">${escapeHtml(profile.bio)}</p>` : ''}
           </div>
@@ -1214,7 +1274,7 @@ async function renderUserProfileView(usernameOrSelf) {
     document.getElementById('createFromProfileBtn')?.addEventListener('click', openCreateTierlistModal);
 
     const gridEl = document.getElementById('profileListsGrid');
-    if (!(lists || []).length) {
+    if (!lists.length) {
       gridEl.className = 'state-box';
       gridEl.textContent = tr('This user has not published any tier lists yet.', 'У этого автора пока нет тир-листов.');
     } else {
@@ -1843,7 +1903,7 @@ async function cloneCurrentTierlist(asBlankTemplate = false) {
 
     await supabase
       .from('tierlists')
-      .update({ tiers: getListTiers(list) })
+      .update({ tiers: getListTiers(list), allow_comments: false })
       .eq('id', newList.id);
 
     if (items.length) {
@@ -1973,13 +2033,33 @@ async function loadAndRenderList(id) {
   appEl.innerHTML = `<div class="state-box">${t('loading')}</div>`;
   try {
     const data = await fetchTierlistDetails(id);
+    const visibility = getListVisibility(data.list);
+    const isOwner = Boolean(currentUser && currentUser.id === data.list.user_id);
+
+    if (visibility === 'private' && !isOwner) {
+      appEl.innerHTML = `
+        <div class="section-head">
+          <a href="#/" class="btn-hud">${t('backToFeed')}</a>
+        </div>
+        <div class="state-box">
+          🔒 ${tr('This tier list is private and only visible to its author.', 'Этот тир-лист закрыт автором и доступен только ему.')}
+        </div>
+      `;
+      return;
+    }
+
     activeListState = {
       ...data,
       selectedGenre: activeListState?.list?.id === id ? activeListState.selectedGenre : 'ALL'
     };
     renderListBoard();
   } catch (err) {
-    appEl.innerHTML = `<div class="state-box">${escapeHtml(err.message)}</div>`;
+    appEl.innerHTML = `
+      <div class="section-head">
+        <a href="#/" class="btn-hud">${t('backToFeed')}</a>
+      </div>
+      <div class="state-box">${tr('Tier list not found or private.', 'Тир-лист не найден или закрыт автором.')}</div>
+    `;
   }
 }
 
@@ -2011,11 +2091,13 @@ function renderCardHtml(item, isOwner) {
 }
 
 function renderListBoard() {
-  const { list, items, votes, comments, selectedGenre } = activeListState;
+  const { list, items, votes, comments = [], selectedGenre } = activeListState;
   const isOwner = Boolean(currentUser && currentUser.id === list.user_id);
   const username = list.profiles?.username || 'user';
   const author = list.profiles?.display_name || username;
   const listTiers = getListTiers(list);
+  const visibility = getListVisibility(list);
+  const commentsEnabled = list.allow_comments === true;
 
   const allGenres = [...new Set(items.flatMap((i) => i.genres || []))];
   const filteredItems =
@@ -2023,9 +2105,8 @@ function renderListBoard() {
       ? items
       : items.filter((i) => (i.genres || []).includes(selectedGenre));
 
-  const upVotes = votes.filter((v) => v.vote === 1).length;
-  const downVotes = votes.filter((v) => v.vote === -1).length;
-  const myVote = currentUser ? votes.find((v) => v.user_id === currentUser.id)?.vote || 0 : 0;
+  const likesCount = votes.filter((v) => v.vote === 1).length;
+  const isLiked = Boolean(currentUser && votes.some((v) => v.user_id === currentUser.id && v.vote === 1));
 
   const boardSizeClass =
     boardCardSize === 'M' ? 'tier-board--md' : boardCardSize === 'XL' ? 'tier-board--xl' : '';
@@ -2093,33 +2174,49 @@ function renderListBoard() {
        </div>`
     : '';
 
-  const commentsHtml = comments.length
-    ? comments
-        .map((c) => {
-          const cUsername = c.profiles?.username || 'user';
-          const cAuthor = c.profiles?.display_name || cUsername;
-          const canDel = currentUser && currentUser.id === c.user_id;
-          return `
-            <div style="padding:14px; border:1px solid rgba(255,255,255,0.1); border-radius:8px; background:rgba(255,255,255,0.03); display:flex; justify-content:space-between; gap:12px;">
-              <div>
-                <a href="#/u/${encodeURIComponent(cUsername)}" style="font-size:13px; font-weight:700; color:#ccff00; text-decoration:none; display:inline-block; margin-bottom:4px;">${escapeHtml(cAuthor)}</a>
-                <div style="font-size:15px; line-height:1.45;">${escapeHtml(c.body)}</div>
-              </div>
-              ${
-                canDel
-                  ? `<button type="button" data-del-comment="${c.id}" style="background:none; border:none; color:#ff5c5c; font-size:16px; cursor:pointer;">✕</button>`
-                  : ''
-              }
-            </div>
-          `;
-        })
-        .join('')
-    : `<p style="opacity:0.65; font-size:15px;">${t('noComments')}</p>`;
+  const commentsSectionHtml = commentsEnabled
+    ? (() => {
+        const commentsHtml = comments.length
+          ? comments
+              .map((c) => {
+                const cUsername = c.profiles?.username || 'user';
+                const cAuthor = c.profiles?.display_name || cUsername;
+                const canDel = currentUser && (currentUser.id === c.user_id || isOwner);
+                return `
+                  <div style="padding:14px; border:1px solid rgba(255,255,255,0.1); border-radius:8px; background:rgba(255,255,255,0.03); display:flex; justify-content:space-between; gap:12px;">
+                    <div>
+                      <a href="#/u/${encodeURIComponent(cUsername)}" style="font-size:13px; font-weight:700; color:#ccff00; text-decoration:none; display:inline-block; margin-bottom:4px;">${escapeHtml(cAuthor)}</a>
+                      <div style="font-size:15px; line-height:1.45;">${escapeHtml(c.body)}</div>
+                    </div>
+                    ${
+                      canDel
+                        ? `<button type="button" data-del-comment="${c.id}" style="background:none; border:none; color:#ff5c5c; font-size:16px; cursor:pointer;">✕</button>`
+                        : ''
+                    }
+                  </div>
+                `;
+              })
+              .join('')
+          : `<p style="opacity:0.65; font-size:15px;">${t('noComments')}</p>`;
 
-  const privateBadge =
-    list.is_public === false
-      ? `<span class="hud-card__badge-private" style="margin-left:8px;">🔒 ${tr('Private', 'Приватный')}</span>`
-      : '';
+        return `
+          <section style="margin-top:36px; max-width:760px;">
+            <h3 style="margin-bottom:14px; font-family:'Space Grotesk',sans-serif; font-size:18px;">${t('commentsTitle')} (${comments.length})</h3>
+            ${
+              currentUser
+                ? `<form id="commentForm" style="display:flex; gap:10px; margin-bottom:18px;">
+                     <input type="text" name="body" required maxlength="500" placeholder="${t('commentPlaceholder')}" style="flex:1; padding:12px 14px; font-size:14px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff;" />
+                     <button type="submit" class="btn-hud">${t('postCommentBtn')}</button>
+                   </form>`
+                : `<p style="font-size:14px; opacity:0.75; margin-bottom:14px;">${t('signInToComment')}</p>`
+            }
+            <div style="display:flex; flex-direction:column; gap:10px;">${commentsHtml}</div>
+          </section>
+        `;
+      })()
+    : '';
+
+  const visBadge = getVisibilityBadgeHtml(visibility, 'margin-left:8px;');
 
   appEl.innerHTML = `
     <div class="section-head">
@@ -2127,7 +2224,7 @@ function renderListBoard() {
         <a href="#/" class="btn-hud">${t('backToFeed')}</a>
         <div>
           <h1 class="section-head__title" style="display:flex; align-items:center; flex-wrap:wrap;">
-            ${escapeHtml(list.title)}${privateBadge}
+            ${escapeHtml(list.title)}${visBadge}
           </h1>
           <span class="section-head__tag">
             // ${escapeHtml(formatCategory(list.category))} • ${t('byAuthor')}
@@ -2144,8 +2241,8 @@ function renderListBoard() {
             )
             .join('')}
         </div>
-        <button type="button" class="btn-hud ${myVote === 1 ? 'is-active' : ''}" id="voteUpBtn">▲ ${upVotes}</button>
-        <button type="button" class="btn-hud ${myVote === -1 ? 'is-active' : ''}" id="voteDownBtn">▼ ${downVotes}</button>
+        <button type="button" class="btn-hud like-btn ${isLiked ? 'is-liked' : ''}" id="likeBtn">♥ ${likesCount}</button>
+        <button type="button" class="btn-hud" id="shareLinkBtn">🔗 ${tr('Share', 'Ссылка')}</button>
         <button type="button" class="btn-hud" id="exportPngBtn">⬇ PNG</button>
         ${
           items.length
@@ -2167,19 +2264,7 @@ function renderListBoard() {
     ${genresBar}
     <div class="tier-board ${boardSizeClass}">${rowsHtml}</div>
     ${unrankedHtml}
-
-    <section style="margin-top:36px; max-width:760px;">
-      <h3 style="margin-bottom:14px; font-family:'Space Grotesk',sans-serif; font-size:18px;">${t('commentsTitle')} (${comments.length})</h3>
-      ${
-        currentUser
-          ? `<form id="commentForm" style="display:flex; gap:10px; margin-bottom:18px;">
-               <input type="text" name="body" required maxlength="500" placeholder="${t('commentPlaceholder')}" style="flex:1; padding:12px 14px; font-size:14px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff;" />
-               <button type="submit" class="btn-hud">${t('postCommentBtn')}</button>
-             </form>`
-          : `<p style="font-size:14px; opacity:0.75; margin-bottom:14px;">${t('signInToComment')}</p>`
-      }
-      <div style="display:flex; flex-direction:column; gap:10px;">${commentsHtml}</div>
-    </section>
+    ${commentsSectionHtml}
   `;
 
   appEl.querySelectorAll('[data-card-size]').forEach((btn) => {
@@ -2209,6 +2294,7 @@ function renderListBoard() {
     });
   });
 
+  document.getElementById('shareLinkBtn')?.addEventListener('click', () => copyShareUrl());
   document.getElementById('exportPngBtn')?.addEventListener('click', exportBoardToPng);
   document.getElementById('templateListBtn')?.addEventListener('click', () => cloneCurrentTierlist(true));
   document.getElementById('cloneListBtn')?.addEventListener('click', () => cloneCurrentTierlist(false));
@@ -2446,7 +2532,7 @@ function renderListBoard() {
     });
   }
 
-  const handleVote = async (targetVote) => {
+  document.getElementById('likeBtn')?.addEventListener('click', async () => {
     if (!currentUser) {
       openAuthModal('signin');
       return;
@@ -2454,13 +2540,11 @@ function renderListBoard() {
     await toggleVote({
       userId: currentUser.id,
       tierlistId: list.id,
-      currentVote: myVote,
-      targetVote
+      currentVote: isLiked ? 1 : 0,
+      targetVote: 1
     });
     await loadAndRenderList(list.id);
-  };
-  document.getElementById('voteUpBtn')?.addEventListener('click', () => handleVote(1));
-  document.getElementById('voteDownBtn')?.addEventListener('click', () => handleVote(-1));
+  });
 
   document.getElementById('commentForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();

@@ -417,6 +417,12 @@
     gap: 0.45rem;
 }
 
+.like-btn.is-liked {
+    border-color: #ff4d6d !important;
+    background: rgba(255, 77, 109, 0.14) !important;
+    color: #ff758f !important;
+}
+
 .feed-search {
     padding: 10px 14px;
     font-size: 14px;
@@ -487,9 +493,22 @@
     border-radius: 4px;
     font-size: 11px;
     font-weight: 700;
-    background: rgba(255, 193, 7, 0.14);
-    border: 1px solid rgba(255, 193, 7, 0.4);
-    color: #ffd54f;
+    background: rgba(255, 92, 92, 0.14);
+    border: 1px solid rgba(255, 92, 92, 0.4);
+    color: #ff8a8a;
+}
+
+.hud-card__badge-unlisted {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 700;
+    background: rgba(0, 229, 255, 0.12);
+    border: 1px solid rgba(0, 229, 255, 0.38);
+    color: #67e8f9;
 }
 
 /* Адаптивная ширина и шрифт для кастомных названий рядов */
