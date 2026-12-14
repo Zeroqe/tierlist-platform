@@ -19,6 +19,8 @@ import {
   deleteComment
 } from './supabase.js';
 
+const LEGAL_CONTACT_EMAIL = 'legal@tierlist.app';
+
 const DEFAULT_TIERS = [
   { id: 'S', label: 'S', color: '#ccff00' },
   { id: 'A', label: 'A', color: '#00e5ff' },
@@ -51,6 +53,8 @@ let currentProfile = null;
 let activeListState = null; // { list, items, votes, comments, selectedGenre }
 let draggedItemId = null;
 let boardCardSize = localStorage.getItem('tl_card_size') || 'L';
+let saveToastTimer = null;
+let activeModalCleanup = null;
 
 const feedState = {
   category: 'ALL',
@@ -70,6 +74,342 @@ function tr(enText, ruText) {
   return getLang() === 'ru' ? ruText : enText;
 }
 
+/* ---------- МОДАЛКА С ПОНЯТНОЙ ИНСТРУКЦИЕЙ ДЛЯ ВСЕХ ---------- */
+function openHowToUseModal() {
+  openModal(`
+    <h2 class="modal__title" style="margin-bottom:6px;">
+      📖 ${tr('Quick Guide: How to Use This Site', 'Как пользоваться сайтом: простая инструкция')}
+    </h2>
+    <p style="font-size:13px; color:#a1a1aa; margin:0 0 16px;">
+      ${tr(
+        'Everything you can do here — from creating your own tier list in 1 minute to ranking your friend’s list.',
+        'Краткая шпаргалка: как за минуту собрать свой тир-лист, красиво оформить обложки или пройти список друга.'
+      )}
+    </p>
+
+    <div class="guide-grid">
+      <div class="guide-step">
+        <div class="guide-step__head">
+          <span class="guide-step__num">1</span>
+          <span class="guide-step__title">${tr('Create a List', 'Создай свой тир-лист')}</span>
+        </div>
+        <ul class="guide-step__list">
+          <li>${tr('Click <strong>Sign In</strong> in the top-right corner and register in 10 seconds.', 'Нажми <strong>Войти</strong> в правом верхнем углу и зарегистрируйся за 10 секунд.')}</li>
+          <li>${tr('Click <strong>+ Create Tier List</strong>, enter a title, and pick a category (Games, Movies, TV Series, Other).', 'Нажми <strong>+ Создать тир-лист</strong>, введи название и выбери категорию.')}</li>
+          <li>${tr('Uncheck <strong>Public list</strong> if you want the list to be accessible only by direct link.', 'Убери галочку <strong>Публичный список</strong>, если хочешь сделать его закрытым (только по ссылке).')}</li>
+        </ul>
+      </div>
+
+      <div class="guide-step">
+        <div class="guide-step__head">
+          <span class="guide-step__num">2</span>
+          <span class="guide-step__title">${tr('Add Covers in Seconds', 'Как быстро добавить карточки')}</span>
+        </div>
+        <ul class="guide-step__list">
+          <li><strong>⚡ ${tr('Quick Add to Pool', 'Быстро накидать')}:</strong> ${tr('button in the bottom pool lets you click search results one by one — covers & genres fill in automatically.', 'кнопка в нижнем пуле: просто кликай по результатам поиска, обложки и жанры подтянутся сами.')}</li>
+          <li><strong>📋 ${tr('Custom images', 'Свои картинки')}:</strong> ${tr('in the card editor, press <kbd>Ctrl+V</kbd> to paste any screenshot from clipboard or upload a file from your device.', 'в окне добавления нажми <kbd>Ctrl+V</kbd>, чтобы вставить скриншот из буфера, или выбери файл с ПК/телефона.')}</li>
+          <li><strong>⤢ ${tr('Wide cover cut off?', 'Обложка обрезалась?')}:</strong> ${tr('open the card and click <strong>Fit Full Image</strong> so it fits whole with a blurred background.', 'открой карточку и нажми <strong>Не обрезать (целиком)</strong>.')}</li>
+        </ul>
+      </div>
+
+      <div class="guide-step">
+        <div class="guide-step__head">
+          <span class="guide-step__num">3</span>
+          <span class="guide-step__title">${tr('Rank on PC & Phone', 'Как двигать карточки (ПК и Телефон)')}</span>
+        </div>
+        <ul class="guide-step__list">
+          <li><strong>💻 ${tr('On PC', 'На компьютере')}:</strong> ${tr('drag and drop cards with your mouse between rows or reorder them inside any row.', 'просто перетаскивай карточки мышкой между рядами и меняй их порядок внутри ряда.')}</li>
+          <li><strong>📱 ${tr('On Phone', 'На телефоне')}:</strong> ${tr('tap a card and hit the row button (<kbd>S</kbd>, <kbd>A</kbd>, <kbd>B</kbd>...) inside the popup — or hold a card for 0.2s and drag.', 'нажми на карточку и выбери нужный ряд (<kbd>S</kbd>, <kbd>A</kbd>, <kbd>B</kbd>...) в окне, либо зажми пальцем на долю секунды и перетащи.')}</li>
+          <li><strong>💾 ${tr('Auto-save', 'Автосохранение')}:</strong> ${tr('watch for the green <strong>✓ Saved</strong> badge in the bottom-right corner.', 'всё сохраняется само — в правом нижнем углу загорится зелёное <strong>✓ Сохранено</strong>.')}</li>
+        </ul>
+      </div>
+
+      <div class="guide-step">
+        <div class="guide-step__head">
+          <span class="guide-step__num">4</span>
+          <span class="guide-step__title">${tr('Custom Rows & Reviews', 'Свои ряды, цвета и отзывы')}</span>
+        </div>
+        <ul class="guide-step__list">
+          <li>${tr('Click <strong>⚙ Settings</strong> inside your list to rename rows (e.g. "Masterpiece", "Dropped"), change colors, or add up to 10 rows.', 'Нажми <strong>⚙ Настройки</strong> внутри своего списка, чтобы переименовать ряды, сменить цвета или добавить до 10 рядов.')}</li>
+          <li>${tr('Click any card and hit <strong>✎ Edit</strong> to write why you placed it there, plus Pros & Cons.', 'Открой любую карточку и нажми <strong>✎ Редактировать</strong>, чтобы дописать причину оценки, плюсы и минусы.')}</li>
+        </ul>
+      </div>
+
+      <div class="guide-step guide-step--wide">
+        <div class="guide-step__head">
+          <span class="guide-step__num">5</span>
+          <span class="guide-step__title">${tr('Rank a Friend’s List & Export PNG', 'Как пройти список друга и скачать картинку')}</span>
+        </div>
+        <ul class="guide-step__list">
+          <li><strong>🎮 ${tr('Rank Yourself', 'Пройти самому')}:</strong> ${tr('open any friend’s tier list and click this button — it creates your own copy with all the same titles dropped into the bottom pool ready for your ranking.', 'открой тир-лист друга и нажми эту кнопку — создастся твоя копия, где все его игры/фильмы уже собраны в нижнем пуле без чужих оценок. Останется только раскидать по своим рядам.')}</li>
+          <li><strong>⬇ PNG:</strong> ${tr('downloads a high-res image of your tier board ready to share in Discord or Telegram.', 'скачивает готовую картинку тир-листа в высоком качестве, чтобы скинуть в Discord или Telegram.')}</li>
+        </ul>
+      </div>
+    </div>
+
+    <div style="display:flex; justify-content:flex-end; margin-top:16px;">
+      <button type="button" class="btn-hud" data-close-modal style="border-color:#ccff00; color:#ccff00;">
+        ${tr('Got it!', 'Понятно, погнали')}
+      </button>
+    </div>
+  `);
+}
+
+function getSiteBrandName() {
+  const host = window.location.hostname;
+  if (host && host !== 'localhost' && host !== '127.0.0.1') {
+    return host.replace(/^www\./i, '');
+  }
+  const titlePart = (document.title || '').split('|')[0].trim();
+  return titlePart || 'tierlist.app';
+}
+
+/* ---------- ФУТЕР С КОПИРАЙТОМ И ПРАВИЛАМИ ---------- */
+function renderFooter() {
+  if (!appEl) return;
+  let footerEl = document.getElementById('siteFooter');
+  if (!footerEl) {
+    footerEl = document.createElement('footer');
+    footerEl.id = 'siteFooter';
+    footerEl.className = 'site-footer';
+    appEl.insertAdjacentElement('afterend', footerEl);
+  }
+
+  const year = new Date().getFullYear();
+  const brand = escapeHtml(getSiteBrandName());
+
+  footerEl.innerHTML = `
+    <div class="site-footer__inner">
+      <span>© ${year} ${brand}</span>
+      <span class="site-footer__sep">|</span>
+      <a href="#/privacy" class="site-footer__link">Privacy Policy</a>
+      <span class="site-footer__sep">|</span>
+      <a href="#/terms" class="site-footer__link">Terms of Use</a>
+      <span class="site-footer__sep">|</span>
+      <a href="#/dmca" class="site-footer__link">DMCA</a>
+    </div>
+  `;
+}
+
+/* ---------- ЮРИДИЧЕСКИЕ СТРАНИЦЫ (#/privacy, #/terms, #/dmca) ---------- */
+function renderLegalView(docType) {
+  const brand = escapeHtml(getSiteBrandName());
+  const email = escapeHtml(LEGAL_CONTACT_EMAIL);
+
+  const tabsHtml = `
+    <div class="filter-bar__genres" style="margin-bottom:18px;">
+      <a href="#/privacy" class="genre-chip ${docType === 'privacy' ? 'is-active' : ''}" style="text-decoration:none;">Privacy Policy</a>
+      <a href="#/terms" class="genre-chip ${docType === 'terms' ? 'is-active' : ''}" style="text-decoration:none;">Terms of Use</a>
+      <a href="#/dmca" class="genre-chip ${docType === 'dmca' ? 'is-active' : ''}" style="text-decoration:none;">DMCA &amp; Copyright</a>
+    </div>
+  `;
+
+  let title = '';
+  let contentHtml = '';
+
+  if (docType === 'privacy') {
+    title = tr('Privacy Policy', 'Политика конфиденциальности');
+    contentHtml = tr(
+      `
+      <span class="legal-card__updated">Effective Date: 2026 • ${brand}</span>
+      <p>Your privacy matters. This Privacy Policy explains what minimal information <strong>${brand}</strong> collects, how it is used, and how your data is protected.</p>
+
+      <h2>1. Information We Collect</h2>
+      <ul>
+        <li><strong>Account Data:</strong> When you create an account, we store your email address, username, and optional profile bio via Supabase Authentication.</li>
+        <li><strong>User Content:</strong> Tier lists, ratings, reviews, comments, and images you upload or link to your lists.</li>
+        <li><strong>Local Preferences:</strong> We use browser <code>localStorage</code> strictly to remember your selected language (EN/RU) and card size settings. We do not use invasive advertising trackers.</li>
+      </ul>
+
+      <h2>2. How We Use &amp; Store Data</h2>
+      <p>Data is used solely to operate the service, authenticate your account, and display public tier lists in the community feed. Infrastructure and security are provided by <strong>Cloudflare</strong> (CDN &amp; DDoS protection) and <strong>Supabase</strong> (database &amp; authentication).</p>
+
+      <h2>3. Data Sharing &amp; Your Rights</h2>
+      <p>We never sell, rent, or trade your personal information to third parties. You can edit or delete your tier lists and comments at any time directly through the interface. To request complete deletion of your account, contact us at <strong>${email}</strong>.</p>
+      `,
+      `
+      <span class="legal-card__updated">Актуально на 2026 год • ${brand}</span>
+      <p>Настоящая Политика конфиденциальности описывает, какие минимальные данные собирает сервис <strong>${brand}</strong>, как они используются и защищаются.</p>
+
+      <h2>1. Какие данные мы собираем</h2>
+      <ul>
+        <li><strong>Данные аккаунта:</strong> при регистрации сохраняются ваш email, никнейм и описание профиля через систему аутентификации Supabase.</li>
+        <li><strong>Пользовательский контент:</strong> созданные вами тир-листы, оценки, отзывы, комментарии и добавленные изображения.</li>
+        <li><strong>Локальные настройки:</strong> браузерный <code>localStorage</code> используется исключительно для сохранения выбранного языка (EN/RU) и размера карточек. Мы не используем рекламные трекеры.</li>
+      </ul>
+
+      <h2>2. Хранение и защита данных</h2>
+      <p>Данные используются только для работы функционала сайта, авторизации и отображения публичных списков. Защита трафика и хранение данных обеспечиваются инфраструктурой <strong>Cloudflare</strong> и <strong>Supabase</strong>.</p>
+
+      <h2>3. Передача данных и ваши права</h2>
+      <p>Мы не продаём и не передаём ваши персональные данные третьим лицам. Вы можете в любой момент редактировать или удалять свои списки и комментарии в интерфейсе сайта. Для полного удаления аккаунта напишите на <strong>${email}</strong>.</p>
+      `
+    );
+  } else if (docType === 'terms') {
+    title = tr('Terms of Use', 'Условия использования и защита прав');
+    contentHtml = tr(
+      `
+      <span class="legal-card__updated">All Rights Reserved • © 2026 ${brand}</span>
+      <p>By accessing or using <strong>${brand}</strong>, you agree to be bound by these Terms of Use. If you do not agree with these terms, please discontinue use of the website.</p>
+
+      <h2>1. Intellectual Property &amp; Anti-Copying Protection</h2>
+      <p>All original source code, software architecture, UI/UX layout, visual styling, custom components, and original branding of <strong>${brand}</strong> are the exclusive intellectual property of the project author and are protected by international copyright laws.</p>
+      <ul>
+        <li>You may <strong>not</strong> copy, clone, mirror, redistribute, or create derivative websites based on the source code, design, or layout of this platform without prior written permission.</li>
+        <li>Automated scraping, crawling, data mining, or bulk extraction of database records and user lists is strictly prohibited.</li>
+      </ul>
+
+      <h2>2. User-Generated Content &amp; Conduct</h2>
+      <p>Users retain ownership of their original reviews and rankings. By publishing a public tier list, you grant <strong>${brand}</strong> a non-exclusive, royalty-free license to host and display that content on the platform. You agree not to post unlawful, abusive, defamatory, or malicious material.</p>
+
+      <h2>3. Disclaimer of Warranties &amp; Limitation of Liability</h2>
+      <p>This platform is provided on an <strong>"AS IS"</strong> and <strong>"AS AVAILABLE"</strong> basis for personal, informational, and entertainment purposes. We make no warranties regarding uninterrupted uptime and shall not be liable for any indirect damages or data loss.</p>
+      `,
+      `
+      <span class="legal-card__updated">Все права защищены • © 2026 ${brand}</span>
+      <p>Используя сайт <strong>${brand}</strong>, вы принимаете настоящие Условия использования. Если вы не согласны с ними, пожалуйста, прекратите использование сервиса.</p>
+
+      <h2>1. Интеллектуальная собственность и запрет на копирование</h2>
+      <p>Исходный код, архитектура приложения, дизайн интерфейса (UI/UX), стилизация, оригинальные элементы оформления и структура базы данных <strong>${brand}</strong> являются интеллектуальной собственностью автора проекта и охраняются законодательством об авторском праве.</p>
+      <ul>
+        <li><strong>Запрещено</strong> копировать, клонировать дизайн или исходный код сайта, создавать зеркала и использовать материалы платформы в коммерческих проектах без письменного разрешения автора.</li>
+        <li><strong>Запрещён</strong> автоматический парсинг (scraping), массовое скачивание и извлечение данных или пользовательских подборок.</li>
+      </ul>
+
+      <h2>2. Пользовательский контент и правила поведения</h2>
+      <p>Авторы списков сохраняют права на свои обзоры и подборки. Публикуя открытый тир-лист, вы предоставляете <strong>${brand}</strong> неисключительную лицензию на его отображение на сайте. Запрещается публиковать незаконный, вредоносный или оскорбительный контент.</p>
+
+      <h2>3. Отказ от гарантий и ограничение ответственности</h2>
+      <p>Сервис предоставляется по принципу <strong>«КАК ЕСТЬ» (AS IS)</strong> для личного и развлекательного использования. Администрация не гарантирует бесперебойную работу серверов и не несёт ответственности за возможные технические сбои.</p>
+      `
+    );
+  } else {
+    title = tr('DMCA & Copyright Policy', 'DMCA и авторские права на материалы');
+    contentHtml = tr(
+      `
+      <span class="legal-card__updated">Copyright &amp; Fair Use Notice • ${brand}</span>
+      <p><strong>${brand}</strong> respects the intellectual property rights of creators, game studios, film distributors, and publishers, and expects its users to do the same.</p>
+
+      <h2>1. Third-Party Trademarks &amp; Fair Use Disclaimer</h2>
+      <p>All video game titles, movie and TV series titles, cover art, promotional posters, screenshots, and logos displayed on this website are the trademarks and copyrights of their respective owners. <strong>${brand}</strong> is an independent community platform for user reviews, commentary, and ranking lists, and is not affiliated with or endorsed by any game publisher or film studio.</p>
+      <p>Cover images are retrieved via public metadata APIs (such as RAWG and TMDB) or submitted by users solely for identification, review, and commentary purposes.</p>
+
+      <h2>2. DMCA Takedown Procedure</h2>
+      <p>If you are a copyright owner or authorized representative and believe that any image or material hosted on <strong>${brand}</strong> infringes your copyright, please submit a written notice containing:</p>
+      <ul>
+        <li>Identification of the copyrighted work claimed to have been infringed.</li>
+        <li>The exact URL(s) on <strong>${brand}</strong> where the material is located.</li>
+        <li>Your name, organization, and valid contact email address.</li>
+        <li>A statement that you have a good-faith belief that the disputed use is not authorized by the copyright owner or the law.</li>
+      </ul>
+
+      <div class="legal-card__notice">
+        <strong>Designated Copyright Contact:</strong> Send DMCA / takedown notices to <strong>${email}</strong>. Valid requests are reviewed and processed promptly.
+      </div>
+      `,
+      `
+      <span class="legal-card__updated">Уведомление об авторских правах • ${brand}</span>
+      <p>Сервис <strong>${brand}</strong> уважает интеллектуальную собственность разработчиков игр, киностудий, издателей и авторов контента.</p>
+
+      <h2>1. Дисклеймер о товарных знаках и обложках (Fair Use)</h2>
+      <p>Все названия игр, фильмов, сериалов, обложки, постеры, скриншоты и логотипы, отображаемые на сайте, принадлежат их законным правообладателям. <strong>${brand}</strong> является независимой пользовательской платформой для обзоров, критики и составления рейтингов и не аффилирован с правообладателями.</p>
+      <p>Обложки загружаются через публичные справочные API (RAWG, TMDB) либо добавляются пользователями исключительно в информационных и обзорных целях для идентификации произведений.</p>
+
+      <h2>2. Порядок удаления материалов (DMCA Takedown)</h2>
+      <p>Если вы являетесь правообладателем или его официальным представителем и считаете, что какой-либо материал на <strong>${brand}</strong> нарушает ваши права, направьте обращение со следующей информацией:</p>
+      <ul>
+        <li>Описание произведения, права на которое нарушены.</li>
+        <li>Точную ссылку (URL) на страницу тир-листа на <strong>${brand}</strong>.</li>
+        <li>Ваши контактные данные для обратной связи.</li>
+        <li>Подтверждение того, что вы действуете от имени правообладателя.</li>
+      </ul>
+
+      <div class="legal-card__notice">
+        <strong>Контакт для правообладателей (DMCA):</strong> направляйте обращения на <strong>${email}</strong>. Обоснованные запросы рассматриваются и удовлетворяются в кратчайшие сроки.
+      </div>
+      `
+    );
+  }
+
+  appEl.innerHTML = `
+    <div class="section-head">
+      <div class="section-head__left">
+        <a href="#/" class="btn-hud">${t('backToFeed')}</a>
+        <div>
+          <h1 class="section-head__title">${escapeHtml(title)}</h1>
+          <span class="section-head__tag">// LEGAL &amp; COMPLIANCE</span>
+        </div>
+      </div>
+    </div>
+    ${tabsHtml}
+    <article class="legal-card">${contentHtml}</article>
+  `;
+}
+
+/* ---------- СЖАТИЕ КАРТИНКИ ИЗ БУФЕРА ОБМЕНА (CTRL+V) ИЛИ ФАЙЛА ---------- */
+function compressImageFileToDataUrl(file, maxSide = 480, quality = 0.84) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        let w = img.naturalWidth || 300;
+        let h = img.naturalHeight || 450;
+        if (w > maxSide || h > maxSide) {
+          const ratio = Math.min(maxSide / w, maxSide / h);
+          w = Math.round(w * ratio);
+          h = Math.round(h * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        const webp = canvas.toDataURL('image/webp', quality);
+        if (webp.startsWith('data:image/webp')) {
+          resolve(webp);
+        } else {
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        }
+      };
+      img.onerror = () => reject(new Error(tr('Failed to read image', 'Не удалось прочитать картинку')));
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = () => reject(new Error(tr('Failed to read file', 'Не удалось прочитать файл')));
+    reader.readAsDataURL(file);
+  });
+}
+
+/* ---------- ИНДИКАТОР АВТОСОХРАНЕНИЯ ---------- */
+function notifySaveStatus(status, customText = '') {
+  let toastEl = document.getElementById('saveStatusToast');
+  if (!toastEl) {
+    toastEl = document.createElement('div');
+    toastEl.id = 'saveStatusToast';
+    toastEl.className = 'save-toast';
+    document.body.appendChild(toastEl);
+  }
+
+  clearTimeout(saveToastTimer);
+  toastEl.className = `save-toast is-visible save-toast--${status}`;
+
+  if (customText) {
+    toastEl.textContent = customText;
+  } else if (status === 'saving') {
+    toastEl.textContent = `⏳ ${tr('Saving...', 'Сохранение...')}`;
+  } else if (status === 'saved') {
+    toastEl.textContent = `✓ ${tr('Saved', 'Сохранено')}`;
+  } else {
+    toastEl.textContent = `✕ ${tr('Save failed', 'Ошибка сохранения')}`;
+  }
+
+  if (status !== 'saving') {
+    saveToastTimer = setTimeout(() => {
+      toastEl.classList.remove('is-visible');
+    }, status === 'error' ? 3500 : 1600);
+  }
+}
+
 function isItemContain(item) {
   return String(item?.image_url || '').includes('#contain');
 }
@@ -87,6 +427,7 @@ function applyImageFitTag(url, fit) {
 function getThumbImageUrl(url) {
   const clean = getCleanImageUrl(url);
   if (!clean) return '';
+  if (clean.startsWith('data:')) return clean;
   if (clean.includes('media.rawg.io/media/games/')) {
     return clean.replace('media.rawg.io/media/games/', 'media.rawg.io/media/resize/420/-/games/');
   }
@@ -137,6 +478,10 @@ function getListItemsCount(list) {
 }
 
 function openModal(html) {
+  if (typeof activeModalCleanup === 'function') {
+    activeModalCleanup();
+    activeModalCleanup = null;
+  }
   modalContentEl.innerHTML = html;
   modalEl.classList.add('is-open');
   modalEl.setAttribute('aria-hidden', 'false');
@@ -144,6 +489,10 @@ function openModal(html) {
 }
 
 function closeModal() {
+  if (typeof activeModalCleanup === 'function') {
+    activeModalCleanup();
+    activeModalCleanup = null;
+  }
   modalEl.classList.remove('is-open');
   modalEl.setAttribute('aria-hidden', 'true');
   document.body.style.overflow = '';
@@ -180,7 +529,10 @@ function renderHeader() {
     : `<button type="button" class="btn-hud" id="openAuthBtn">${t('signInBtn')}</button>`;
 
   headerControlsEl.innerHTML = `
-    <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+      <button type="button" class="btn-hud" id="openHowToBtn" style="border-color:rgba(204,255,0,0.4); color:#ccff00;">
+        ? ${tr('How it works', 'Инструкция')}
+      </button>
       <div class="size-switch">
         <button type="button" class="size-switch__btn ${lang === 'en' ? 'is-active' : ''}" data-set-lang="en">EN</button>
         <button type="button" class="size-switch__btn ${lang === 'ru' ? 'is-active' : ''}" data-set-lang="ru">RU</button>
@@ -189,10 +541,13 @@ function renderHeader() {
     </div>
   `;
 
+  document.getElementById('openHowToBtn')?.addEventListener('click', openHowToUseModal);
+
   headerControlsEl.querySelectorAll('[data-set-lang]').forEach((btn) => {
     btn.addEventListener('click', () => {
       setLang(btn.dataset.setLang);
       renderHeader();
+      renderFooter();
       route();
     });
   });
@@ -372,7 +727,16 @@ function openListSettingsModal() {
             + ${tr('Add Row', 'Добавить ряд')}
           </button>
         </div>
-        <div id="tierRowsEditorList" style="display:flex; flex-direction:column; gap:8px; max-height:260px; overflow-y:auto; padding-right:4px;"></div>
+        <div id="tierRowsEditorList" style="display:flex; flex-direction:column; gap:8px; max-height:240px; overflow-y:auto; padding-right:4px;"></div>
+      </div>
+
+      <div style="border-top:1px solid rgba(255,255,255,0.1); padding-top:12px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+        <span style="font-size:12px; color:#a1a1aa;">
+          ${tr('Need to start over?', 'Хочешь пересобрать список заново?')}
+        </span>
+        <button type="button" class="btn-hud" id="resetAllToPoolBtn" style="min-height:34px; padding:5px 12px !important; font-size:12px !important; border-color:rgba(255,171,0,0.5); color:#ffab00;">
+          ↺ ${tr('Move all cards to Pool', 'Сбросить все карточки в пул')}
+        </button>
       </div>
 
       <div id="listSettingsError" style="color:#ff5c5c; font-size:14px;"></div>
@@ -451,6 +815,22 @@ function openListSettingsModal() {
       color: nextColor
     });
     renderTierRowsEditor();
+  });
+
+  document.getElementById('resetAllToPoolBtn')?.addEventListener('click', async () => {
+    if (!confirm(tr('Move all cards to the bottom Unranked pool?', 'Перенести все карточки в нижний нераспределённый пул?'))) {
+      return;
+    }
+    const updates = activeListState.items.map((it, idx) => ({
+      id: it.id,
+      tier: 'UNRANKED',
+      position: idx + 1
+    }));
+    if (updates.length) {
+      await saveItemsOrder(updates);
+    }
+    closeModal();
+    await loadAndRenderList(list.id);
   });
 
   renderTierRowsEditor();
@@ -615,6 +995,31 @@ function bindCardNavigation(container) {
 
 /* ---------- FEED VIEW (#/) ---------- */
 async function renderFeedView() {
+  const hideOnboarding = localStorage.getItem('tl_hide_onboarding') === '1';
+
+  const onboardingHtml = hideOnboarding
+    ? ''
+    : `<div class="onboarding-banner" id="onboardingBanner">
+         <div class="onboarding-banner__content">
+           <div class="onboarding-banner__title">
+             <span>👋 ${tr('First time here?', 'Впервые на сайте?')}</span>
+             ${tr('Create your tier list or rank a friend’s list in 1 minute', 'Собери свой тир-лист или пройди список друга за 1 минуту')}
+           </div>
+           <div class="onboarding-banner__text">
+             ${tr(
+               'Auto-search covers, paste screenshots via Ctrl+V, tap row buttons on mobile, or click "Rank Yourself" on any list.',
+               'Автопоиск обложек, вставка картинок по Ctrl+V, удобные кнопки рядов на телефоне и кнопка «Пройти самому» на чужих списках.'
+             )}
+           </div>
+         </div>
+         <div class="onboarding-banner__actions">
+           <button type="button" class="btn-hud" id="bannerOpenGuideBtn" style="border-color:#ccff00; color:#ccff00; min-height:38px; padding:6px 14px !important;">
+             📖 ${tr('Open Guide', 'Открыть инструкцию')}
+           </button>
+           <button type="button" class="onboarding-banner__close" id="bannerCloseBtn" title="${tr('Hide', 'Скрыть')}">✕</button>
+         </div>
+       </div>`;
+
   appEl.innerHTML = `
     <div class="section-head">
       <div class="section-head__left">
@@ -625,6 +1030,8 @@ async function renderFeedView() {
         <button type="button" class="btn-hud" id="createTierlistBtn">${t('createBtn')}</button>
       </div>
     </div>
+
+    ${onboardingHtml}
 
     <div class="filter-bar" style="margin-bottom:20px;">
       <div class="filter-bar__genres" id="feedCategoryTabs">
@@ -651,6 +1058,12 @@ async function renderFeedView() {
 
     <div id="feedBody" class="state-box">${t('loading')}</div>
   `;
+
+  document.getElementById('bannerOpenGuideBtn')?.addEventListener('click', openHowToUseModal);
+  document.getElementById('bannerCloseBtn')?.addEventListener('click', () => {
+    localStorage.setItem('tl_hide_onboarding', '1');
+    document.getElementById('onboardingBanner')?.remove();
+  });
 
   document.getElementById('createTierlistBtn')?.addEventListener('click', openCreateTierlistModal);
 
@@ -925,7 +1338,7 @@ function openQuickBatchModal() {
   });
 }
 
-/* ---------- ADD / EDIT SINGLE ITEM MODAL ---------- */
+/* ---------- ADD / EDIT SINGLE ITEM MODAL (С ВСТАВКОЙ CTRL+V И ЗАГРУЗКОЙ ФАЙЛА) ---------- */
 function openItemEditorModal(existingItem = null) {
   const { list, items } = activeListState;
   const listTiers = getListTiers(list);
@@ -942,6 +1355,7 @@ function openItemEditorModal(existingItem = null) {
   ];
 
   const containChecked = isItemContain(existingItem);
+  const initialCleanImg = getCleanImageUrl(existingItem?.image_url || '');
 
   openModal(`
     <h2 class="modal__title" style="margin-bottom:16px;">${existingItem ? t('itemModalEdit') : t('itemModalAdd')}</h2>
@@ -982,10 +1396,11 @@ function openItemEditorModal(existingItem = null) {
           </select>
         </label>
       </div>
+
       <div style="display:grid; grid-template-columns: 1fr 190px; gap:10px;">
         <label style="display:flex; flex-direction:column; gap:5px; font-size:14px;">
           <span>${t('itemImageLabel')}</span>
-          <input type="url" name="image_url" placeholder="https://..." value="${escapeHtml(getCleanImageUrl(existingItem?.image_url || ''))}" style="${inputStyle}" />
+          <input type="text" name="image_url" placeholder="https://... ${tr('or paste via Ctrl+V', 'или вставь через Ctrl+V')}" value="${escapeHtml(initialCleanImg)}" style="${inputStyle}" />
         </label>
         <label style="display:flex; flex-direction:column; gap:5px; font-size:14px;">
           <span>${tr('Image Fit', 'Обрезка фото')}</span>
@@ -995,6 +1410,16 @@ function openItemEditorModal(existingItem = null) {
           </select>
         </label>
       </div>
+
+      <label class="paste-upload-box" id="pasteUploadZone">
+        <input type="file" id="itemFileInput" accept="image/*" style="display:none;" />
+        <div class="paste-upload-box__info">
+          <strong>📋 ${tr('Press Ctrl+V to paste image or click to upload file', 'Нажми Ctrl+V чтобы вставить картинку из буфера или кликни для выбора файла')}</strong>
+          <span id="pasteUploadStatus">${tr('Auto-compressed to lightweight WebP', 'Автосжатие в лёгкий WebP')}</span>
+        </div>
+        <img id="editorCoverPreview" class="paste-upload-box__preview" src="${escapeHtml(initialCleanImg)}" alt="" style="${initialCleanImg ? '' : 'display:none;'}" />
+      </label>
+
       <label style="display:flex; flex-direction:column; gap:5px; font-size:14px;">
         <span>${t('itemGenresLabel')}</span>
         <input type="text" name="genres" placeholder="RPG, Action, Open World" value="${escapeHtml((existingItem?.genres || []).join(', '))}" style="${inputStyle}" />
@@ -1033,6 +1458,66 @@ function openItemEditorModal(existingItem = null) {
   const searchBtn = document.getElementById('mediaSearchBtn');
   const resultsBox = document.getElementById('mediaSearchResults');
   const formEl = document.getElementById('itemEditorForm');
+  const fileInput = document.getElementById('itemFileInput');
+  const previewImg = document.getElementById('editorCoverPreview');
+  const uploadStatusEl = document.getElementById('pasteUploadStatus');
+
+  const updateEditorPreview = (src) => {
+    if (!previewImg) return;
+    if (src) {
+      previewImg.src = src;
+      previewImg.style.display = 'block';
+    } else {
+      previewImg.style.display = 'none';
+    }
+  };
+
+  const handleLocalImageFile = async (file) => {
+    if (!file || !file.type.startsWith('image/')) return;
+    if (uploadStatusEl) {
+      uploadStatusEl.textContent = `⏳ ${tr('Compressing image...', 'Сжимаем картинку...')}`;
+    }
+    try {
+      const compressedDataUrl = await compressImageFileToDataUrl(file);
+      formEl.elements.image_url.value = compressedDataUrl;
+      updateEditorPreview(compressedDataUrl);
+      if (uploadStatusEl) {
+        const kb = Math.round((compressedDataUrl.length * 3) / 4 / 1024);
+        uploadStatusEl.textContent = `✓ ${tr('Image ready', 'Картинка готова')} (~${kb} KB)`;
+      }
+    } catch (err) {
+      if (uploadStatusEl) uploadStatusEl.textContent = err.message;
+    }
+  };
+
+  const onModalPaste = (e) => {
+    const clipboardItems = e.clipboardData?.items;
+    if (!clipboardItems) return;
+    for (const item of clipboardItems) {
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          handleLocalImageFile(file);
+          return;
+        }
+      }
+    }
+  };
+
+  document.addEventListener('paste', onModalPaste);
+  activeModalCleanup = () => {
+    document.removeEventListener('paste', onModalPaste);
+  };
+
+  fileInput?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (file) handleLocalImageFile(file);
+  });
+
+  formEl?.elements.image_url?.addEventListener('input', (e) => {
+    updateEditorPreview(getCleanImageUrl(e.target.value));
+  });
 
   const runSearch = async () => {
     const q = searchInput?.value || '';
@@ -1064,8 +1549,10 @@ function openItemEditorModal(existingItem = null) {
         const picked = found[Number(btn.dataset.pickIdx)];
         if (!picked) return;
         const imgEl = btn.querySelector('img');
+        const chosenUrl = getCleanImageUrl(imgEl?.src || picked.image_url);
         formEl.elements.title.value = picked.title;
-        formEl.elements.image_url.value = getCleanImageUrl(imgEl?.src || picked.image_url);
+        formEl.elements.image_url.value = chosenUrl;
+        updateEditorPreview(chosenUrl);
         if (picked.genres) formEl.elements.genres.value = picked.genres;
       });
     });
@@ -1118,7 +1605,7 @@ function openItemEditorModal(existingItem = null) {
   });
 }
 
-/* ---------- VIEW ITEM DETAILS MODAL ---------- */
+/* ---------- VIEW ITEM DETAILS MODAL (С БЫСТРЫМ ПЕРЕНОСОМ ПО РЯДАМ ДЛЯ МОБИЛЬНЫХ) ---------- */
 function openItemViewModal(item, isOwner) {
   const listTiers = getListTiers(activeListState?.list);
   const tierObj = listTiers.find((r) => r.id === item.tier);
@@ -1139,6 +1626,26 @@ function openItemViewModal(item, isOwner) {
   const genresHtml = (item.genres || []).length
     ? `<div class="modal__genres">
          ${item.genres.map((g) => `<span class="modal__genre-tag">${escapeHtml(g)}</span>`).join('')}
+       </div>`
+    : '';
+
+  const quickZones = [
+    ...listTiers.map((r) => ({ id: r.id, label: r.label, color: r.color })),
+    { id: 'UNRANKED', label: tr('Pool', 'Пул'), color: '#8e929f' }
+  ];
+
+  const quickTierSwitcherHtml = isOwner
+    ? `<div class="quick-tier-bar">
+         <span class="quick-tier-bar__label">${tr('Move to:', 'Ряд:')}</span>
+         ${quickZones
+           .map((z) => {
+             const isCurrent = item.tier === z.id;
+             const activeStyle = isCurrent
+               ? `background:${escapeHtml(z.color)}; color:${getContrastTextColor(z.color)};`
+               : '';
+             return `<button type="button" class="quick-tier-bar__btn ${isCurrent ? 'is-current' : ''}" data-quick-tier="${escapeHtml(z.id)}" style="${activeStyle}">${escapeHtml(z.label)}</button>`;
+           })
+           .join('')}
        </div>`
     : '';
 
@@ -1172,9 +1679,10 @@ function openItemViewModal(item, isOwner) {
     <div class="modal__header">
       ${poster}
       <div class="modal__meta">
-        <div class="modal__tier-badge" style="background:${escapeHtml(badgeBg)}; color:${badgeFg};">${escapeHtml(badgeLabel)}</div>
+        <div class="modal__tier-badge" id="modalTierBadge" style="background:${escapeHtml(badgeBg)}; color:${badgeFg};">${escapeHtml(badgeLabel)}</div>
         <h2 class="modal__title" style="margin-bottom:10px;">${escapeHtml(item.title)}</h2>
         ${genresHtml}
+        ${quickTierSwitcherHtml}
         ${
           isOwner
             ? `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
@@ -1196,11 +1704,70 @@ function openItemViewModal(item, isOwner) {
     </div>
   `);
 
+  modalContentEl.querySelectorAll('[data-quick-tier]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const targetTier = btn.dataset.quickTier;
+      if (item.tier === targetTier) return;
+
+      const allItems = activeListState.items;
+      const withoutMoved = allItems.filter((it) => String(it.id) !== String(item.id));
+      item.tier = targetTier;
+
+      const targetGroup = withoutMoved.filter((it) => it.tier === targetTier);
+      const otherItems = withoutMoved.filter((it) => it.tier !== targetTier);
+      const nextItems = [...otherItems, ...targetGroup, item];
+
+      const allZoneIds = [...listTiers.map((r) => r.id), 'UNRANKED'];
+      const updates = [];
+      allZoneIds.forEach((zId) => {
+        nextItems
+          .filter((it) => it.tier === zId)
+          .forEach((it, idx) => {
+            it.position = idx + 1;
+            updates.push({ id: it.id, tier: zId, position: it.position });
+          });
+      });
+
+      activeListState.items = nextItems;
+      renderListBoard();
+
+      const targetZoneObj = quickZones.find((z) => z.id === targetTier);
+      const badgeEl = document.getElementById('modalTierBadge');
+      if (badgeEl && targetZoneObj) {
+        badgeEl.textContent = targetZoneObj.id === 'UNRANKED' ? tr('UNRANKED', 'В ПУЛЕ') : targetZoneObj.label;
+        badgeEl.style.background = targetZoneObj.color;
+        badgeEl.style.color = getContrastTextColor(targetZoneObj.color);
+      }
+
+      modalContentEl.querySelectorAll('[data-quick-tier]').forEach((b) => {
+        const z = quickZones.find((x) => x.id === b.dataset.quickTier);
+        const active = b.dataset.quickTier === targetTier;
+        b.classList.toggle('is-current', active);
+        if (active && z) {
+          b.style.background = z.color;
+          b.style.color = getContrastTextColor(z.color);
+        } else {
+          b.style.background = '#12141c';
+          b.style.color = '#d4d4d8';
+        }
+      });
+
+      notifySaveStatus('saving');
+      try {
+        await saveItemsOrder(updates);
+        notifySaveStatus('saved');
+      } catch (err) {
+        console.error(err);
+        notifySaveStatus('error');
+      }
+    });
+  });
+
   document.getElementById('editFromViewBtn')?.addEventListener('click', () => {
     openItemEditorModal(item);
   });
 
-  document.getElementById('toggleFitViewBtn')?.addEventListener('click', (e) => {
+  document.getElementById('toggleFitViewBtn')?.addEventListener('click', async (e) => {
     const btn = e.currentTarget;
     const nowContain = !isItemContain(item);
     const nextUrl = applyImageFitTag(item.image_url, nowContain ? 'contain' : 'cover');
@@ -1230,38 +1797,47 @@ function openItemViewModal(item, isOwner) {
       ? `⛶ ${tr('Crop to Fill', 'Обрезать (заполнить)')}`
       : `⤢ ${tr('Fit Full Image', 'Не обрезать (целиком)')}`;
 
-    upsertTierItem({
-      id: item.id,
-      tierlist_id: item.tierlist_id,
-      tier: item.tier,
-      title: item.title,
-      image_url: nextUrl,
-      genres: item.genres || [],
-      reason: item.reason || null,
-      pros: item.pros || null,
-      cons: item.cons || null,
-      position: item.position
-    }).catch((err) => console.error(err));
+    notifySaveStatus('saving');
+    try {
+      await upsertTierItem({
+        id: item.id,
+        tierlist_id: item.tierlist_id,
+        tier: item.tier,
+        title: item.title,
+        image_url: nextUrl,
+        genres: item.genres || [],
+        reason: item.reason || null,
+        pros: item.pros || null,
+        cons: item.cons || null,
+        position: item.position
+      });
+      notifySaveStatus('saved');
+    } catch (err) {
+      console.error(err);
+      notifySaveStatus('error');
+    }
   });
 }
 
-/* ---------- КЛОНИРОВАНИЕ (FORK) ТИР-ЛИСТА ---------- */
-async function cloneCurrentTierlist() {
+/* ---------- КЛОНИРОВАНИЕ ТИР-ЛИСТА (КОПИЯ ИЛИ ШАБЛОН «ПРОЙТИ САМОМУ») ---------- */
+async function cloneCurrentTierlist(asBlankTemplate = false) {
   if (!currentUser) {
     openAuthModal('signin');
     return;
   }
   const { list, items } = activeListState;
-  const cloneBtn = document.getElementById('cloneListBtn');
-  if (cloneBtn) {
-    cloneBtn.disabled = true;
-    cloneBtn.textContent = tr('Copying...', 'Копируем...');
+  const triggerBtn = document.getElementById(asBlankTemplate ? 'templateListBtn' : 'cloneListBtn');
+  const originalText = triggerBtn?.textContent || '';
+  if (triggerBtn) {
+    triggerBtn.disabled = true;
+    triggerBtn.textContent = tr('Creating...', 'Создаём...');
   }
 
   try {
+    const suffix = asBlankTemplate ? tr('My Tier List', 'Мой тир-лист') : tr('Copy', 'Копия');
     const newList = await createTierlist({
       userId: currentUser.id,
-      title: `${list.title} (${tr('Copy', 'Копия')})`,
+      title: `${list.title} (${suffix})`,
       category: list.category
     });
 
@@ -1271,16 +1847,16 @@ async function cloneCurrentTierlist() {
       .eq('id', newList.id);
 
     if (items.length) {
-      const clonedItems = items.map((item) => ({
+      const clonedItems = items.map((item, idx) => ({
         tierlist_id: newList.id,
-        tier: item.tier,
+        tier: asBlankTemplate ? 'UNRANKED' : item.tier,
         title: item.title,
         image_url: item.image_url,
         genres: item.genres || [],
-        reason: item.reason,
-        pros: item.pros,
-        cons: item.cons,
-        position: item.position
+        reason: asBlankTemplate ? null : item.reason,
+        pros: asBlankTemplate ? null : item.pros,
+        cons: asBlankTemplate ? null : item.cons,
+        position: asBlankTemplate ? idx + 1 : item.position
       }));
 
       const { error } = await supabase.from('tier_items').insert(clonedItems);
@@ -1290,9 +1866,9 @@ async function cloneCurrentTierlist() {
     window.location.hash = `#/list/${newList.id}`;
   } catch (err) {
     alert(err.message);
-    if (cloneBtn) {
-      cloneBtn.disabled = false;
-      cloneBtn.textContent = `⧉ ${tr('Copy List', 'Копировать себе')}`;
+    if (triggerBtn) {
+      triggerBtn.disabled = false;
+      triggerBtn.textContent = originalText;
     }
   }
 }
@@ -1309,13 +1885,19 @@ async function exportBoardToPng() {
 
   const imgs = Array.from(boardEl.querySelectorAll('img.tier-item__img'));
   const originalSrcs = imgs.map((img) => img.src);
+  const styleBackups = [];
 
   try {
     await Promise.all(
       imgs.map(
         (img) =>
           new Promise((resolve) => {
-            const cleanUrl = img.src.replace(/^https?:\/\//, '').split('#')[0];
+            const sourceUrl = img.dataset.orig || img.src;
+            if (sourceUrl.startsWith('data:')) {
+              resolve();
+              return;
+            }
+            const cleanUrl = sourceUrl.replace(/^https?:\/\//, '').split('#')[0];
             const proxiedUrl = `https://wsrv.nl/?url=${encodeURIComponent(cleanUrl)}`;
             img.crossOrigin = 'anonymous';
             img.onload = resolve;
@@ -1324,6 +1906,34 @@ async function exportBoardToPng() {
           })
       )
     );
+
+    boardEl.querySelectorAll('.tier-item.is-landscape').forEach((card) => {
+      const img = card.querySelector('img.tier-item__img');
+      if (!img || !img.naturalWidth || !img.naturalHeight) return;
+
+      const cardRect = card.getBoundingClientRect();
+      const cw = cardRect.width || 96;
+      const ch = cardRect.height || 138;
+      const scale = Math.min(cw / img.naturalWidth, ch / img.naturalHeight);
+      const fitW = Math.round(img.naturalWidth * scale);
+      const fitH = Math.round(img.naturalHeight * scale);
+
+      styleBackups.push({
+        card,
+        img,
+        cardCss: card.getAttribute('style') || '',
+        imgCss: img.getAttribute('style') || ''
+      });
+
+      card.style.display = 'flex';
+      card.style.alignItems = 'center';
+      card.style.justifyContent = 'center';
+      card.style.background = '#141824';
+
+      img.style.setProperty('width', `${fitW}px`, 'important');
+      img.style.setProperty('height', `${fitH}px`, 'important');
+      img.style.setProperty('object-fit', 'fill', 'important');
+    });
 
     const canvas = await html2canvas(boardEl, {
       backgroundColor: '#07080b',
@@ -1342,6 +1952,13 @@ async function exportBoardToPng() {
   } catch (err) {
     alert(err.message);
   } finally {
+    styleBackups.forEach(({ card, img, cardCss, imgCss }) => {
+      if (cardCss) card.setAttribute('style', cardCss);
+      else card.removeAttribute('style');
+      if (imgCss) img.setAttribute('style', imgCss);
+      else img.removeAttribute('style');
+    });
+
     imgs.forEach((img, idx) => {
       img.removeAttribute('crossorigin');
       img.src = originalSrcs[idx];
@@ -1530,7 +2147,12 @@ function renderListBoard() {
         <button type="button" class="btn-hud ${myVote === 1 ? 'is-active' : ''}" id="voteUpBtn">▲ ${upVotes}</button>
         <button type="button" class="btn-hud ${myVote === -1 ? 'is-active' : ''}" id="voteDownBtn">▼ ${downVotes}</button>
         <button type="button" class="btn-hud" id="exportPngBtn">⬇ PNG</button>
-        <button type="button" class="btn-hud" id="cloneListBtn" style="border-color:rgba(204,255,0,0.45); color:#ccff00;">⧉ ${tr('Copy List', 'Копировать себе')}</button>
+        ${
+          items.length
+            ? `<button type="button" class="btn-hud" id="templateListBtn" style="border-color:rgba(204,255,0,0.6); color:#ccff00;">🎮 ${tr('Rank Yourself', 'Пройти самому')}</button>`
+            : ''
+        }
+        <button type="button" class="btn-hud" id="cloneListBtn">⧉ ${tr('Copy List', 'Копировать себе')}</button>
         ${
           isOwner
             ? `<button type="button" class="btn-hud" id="listSettingsBtn">⚙ ${tr('Settings', 'Настройки')}</button>
@@ -1575,15 +2197,21 @@ function renderListBoard() {
     });
   });
 
+  let blockClickAfterTouchDrag = false;
   appEl.querySelectorAll('.tier-item').forEach((card) => {
     card.addEventListener('click', () => {
+      if (blockClickAfterTouchDrag) {
+        blockClickAfterTouchDrag = false;
+        return;
+      }
       const item = activeListState.items.find((i) => String(i.id) === String(card.dataset.itemId));
       if (item) openItemViewModal(item, isOwner);
     });
   });
 
   document.getElementById('exportPngBtn')?.addEventListener('click', exportBoardToPng);
-  document.getElementById('cloneListBtn')?.addEventListener('click', cloneCurrentTierlist);
+  document.getElementById('templateListBtn')?.addEventListener('click', () => cloneCurrentTierlist(true));
+  document.getElementById('cloneListBtn')?.addEventListener('click', () => cloneCurrentTierlist(false));
   document.getElementById('listSettingsBtn')?.addEventListener('click', openListSettingsModal);
   document.getElementById('quickBatchBtn')?.addEventListener('click', openQuickBatchModal);
   document.getElementById('addItemBtn')?.addEventListener('click', () => openItemEditorModal(null));
@@ -1647,6 +2275,68 @@ function renderListBoard() {
       }
     };
 
+    const commitBoardOrder = async () => {
+      syncBoardCountersAndEmpty();
+
+      const itemMap = new Map(activeListState.items.map((it) => [String(it.id), it]));
+      const newOrderedItems = [];
+      const updates = [];
+
+      appEl.querySelectorAll('[data-tier-dropzone]').forEach((zone) => {
+        const zoneKey = zone.dataset.tierDropzone;
+        const zoneCards = Array.from(zone.querySelectorAll('.tier-item'));
+        zoneCards.forEach((el, idx) => {
+          const it = itemMap.get(String(el.dataset.itemId));
+          if (it) {
+            it.tier = zoneKey;
+            it.position = idx + 1;
+            newOrderedItems.push(it);
+            updates.push({ id: it.id, tier: zoneKey, position: it.position });
+          }
+        });
+      });
+
+      activeListState.items.forEach((it) => {
+        if (!newOrderedItems.includes(it)) newOrderedItems.push(it);
+      });
+      activeListState.items = newOrderedItems;
+
+      if (updates.length) {
+        notifySaveStatus('saving');
+        try {
+          await saveItemsOrder(updates);
+          notifySaveStatus('saved');
+        } catch (err) {
+          console.error(err);
+          notifySaveStatus('error');
+        }
+      }
+    };
+
+    const moveCardUnderPointer = (clientX, clientY) => {
+      if (!draggedEl) return;
+      const under = document.elementFromPoint(clientX, clientY);
+      const container = under?.closest('.tier-row, .unranked-pool');
+      if (!container) return;
+      const zone = container.querySelector('[data-tier-dropzone]');
+      if (!zone) return;
+
+      appEl.querySelectorAll('.is-drag-over').forEach((el) => {
+        if (el !== container) el.classList.remove('is-drag-over');
+      });
+      container.classList.add('is-drag-over');
+
+      zone.querySelector('.tier-row__empty')?.remove();
+      const afterEl = getDragAfterElement(zone, clientX, clientY);
+      if (afterEl == null) {
+        if (zone.lastElementChild !== draggedEl) {
+          zone.appendChild(draggedEl);
+        }
+      } else if (afterEl !== draggedEl && draggedEl.nextElementSibling !== afterEl) {
+        zone.insertBefore(draggedEl, afterEl);
+      }
+    };
+
     appEl.querySelectorAll('.tier-item').forEach((card) => {
       card.addEventListener('dragstart', (e) => {
         draggedItemId = card.dataset.itemId;
@@ -1660,41 +2350,70 @@ function renderListBoard() {
         });
       });
 
-      card.addEventListener('dragend', () => {
+      card.addEventListener('dragend', async () => {
         card.classList.remove('is-dragging');
         appEl.querySelectorAll('.is-drag-over').forEach((el) => el.classList.remove('is-drag-over'));
         draggedEl = null;
         draggedItemId = null;
-
-        syncBoardCountersAndEmpty();
-
-        const itemMap = new Map(activeListState.items.map((it) => [String(it.id), it]));
-        const newOrderedItems = [];
-        const updates = [];
-
-        appEl.querySelectorAll('[data-tier-dropzone]').forEach((zone) => {
-          const zoneKey = zone.dataset.tierDropzone;
-          const zoneCards = Array.from(zone.querySelectorAll('.tier-item'));
-          zoneCards.forEach((el, idx) => {
-            const it = itemMap.get(String(el.dataset.itemId));
-            if (it) {
-              it.tier = zoneKey;
-              it.position = idx + 1;
-              newOrderedItems.push(it);
-              updates.push({ id: it.id, tier: zoneKey, position: it.position });
-            }
-          });
-        });
-
-        activeListState.items.forEach((it) => {
-          if (!newOrderedItems.includes(it)) newOrderedItems.push(it);
-        });
-        activeListState.items = newOrderedItems;
-
-        if (updates.length) {
-          saveItemsOrder(updates).catch((err) => console.error(err));
-        }
+        await commitBoardOrder();
       });
+
+      let holdTimer = null;
+      let startX = 0;
+      let startY = 0;
+      let isTouchDragging = false;
+
+      card.addEventListener(
+        'touchstart',
+        (e) => {
+          if (e.touches.length !== 1) return;
+          const touch = e.touches[0];
+          startX = touch.clientX;
+          startY = touch.clientY;
+          isTouchDragging = false;
+
+          holdTimer = setTimeout(() => {
+            isTouchDragging = true;
+            blockClickAfterTouchDrag = true;
+            draggedEl = card;
+            draggedItemId = card.dataset.itemId;
+            card.classList.add('is-dragging');
+            if (navigator.vibrate) navigator.vibrate(20);
+          }, 220);
+        },
+        { passive: true }
+      );
+
+      card.addEventListener(
+        'touchmove',
+        (e) => {
+          const touch = e.touches[0];
+          if (!touch) return;
+          if (!isTouchDragging) {
+            if (Math.hypot(touch.clientX - startX, touch.clientY - startY) > 10) {
+              clearTimeout(holdTimer);
+            }
+            return;
+          }
+          e.preventDefault();
+          moveCardUnderPointer(touch.clientX, touch.clientY);
+        },
+        { passive: false }
+      );
+
+      const endTouchDrag = async () => {
+        clearTimeout(holdTimer);
+        if (!isTouchDragging) return;
+        isTouchDragging = false;
+        card.classList.remove('is-dragging');
+        appEl.querySelectorAll('.is-drag-over').forEach((el) => el.classList.remove('is-drag-over'));
+        draggedEl = null;
+        draggedItemId = null;
+        await commitBoardOrder();
+      };
+
+      card.addEventListener('touchend', endTouchDrag);
+      card.addEventListener('touchcancel', endTouchDrag);
     });
 
     appEl.querySelectorAll('.tier-row, .unranked-pool').forEach((container) => {
@@ -1765,7 +2484,11 @@ function route() {
   const listMatch = hash.match(/^#\/list\/([0-9a-f-]+)$/i);
   const userMatch = hash.match(/^#\/u\/([^/?#]+)$/i);
 
-  if (listMatch) {
+  if (hash === '#/privacy' || hash === '#/terms' || hash === '#/dmca') {
+    activeListState = null;
+    renderLegalView(hash.slice(2));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } else if (listMatch) {
     loadAndRenderList(listMatch[1]);
   } else if (hash === '#/me') {
     activeListState = null;
@@ -1792,6 +2515,7 @@ async function init() {
   currentUser = await getCurrentUser();
   await syncCurrentUserProfile();
   renderHeader();
+  renderFooter();
   route();
 
   supabase.auth.onAuthStateChange(async (_event, session) => {

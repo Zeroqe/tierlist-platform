@@ -13,6 +13,168 @@
     }
 }
 
+/* Баннер-подсказка для новичков на главной */
+.onboarding-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    margin-bottom: 18px;
+    padding: 14px 18px;
+    border-radius: 12px;
+    background: linear-gradient(90deg, rgba(204, 255, 0, 0.1) 0%, rgba(18, 20, 28, 0.9) 100%);
+    border: 1px solid rgba(204, 255, 0, 0.35);
+
+    @media (max-width: 680px) {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    &__content {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    &__title {
+        font-size: 15px;
+        font-weight: 700;
+        color: #fff;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+
+        span {
+            color: #ccff00;
+        }
+    }
+
+    &__text {
+        font-size: 13px;
+        color: #b4b8c5;
+        line-height: 1.45;
+    }
+
+    &__actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+
+        @media (max-width: 680px) {
+            width: 100%;
+            justify-content: space-between;
+        }
+    }
+
+    &__close {
+        width: 36px;
+        height: 36px;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(255, 255, 255, 0.04);
+        color: #8e929f;
+        font-size: 15px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: color 0.15s ease, border-color 0.15s ease;
+
+        &:hover {
+            color: #fff;
+            border-color: rgba(255, 255, 255, 0.35);
+        }
+    }
+}
+
+/* Карточки пошаговой инструкции внутри модалки */
+.guide-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+    max-height: 68vh;
+    overflow-y: auto;
+    padding-right: 4px;
+
+    @media (max-width: 640px) {
+        grid-template-columns: 1fr;
+    }
+}
+
+.guide-step {
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+
+    &--wide {
+        grid-column: 1 / -1;
+        border-color: rgba(204, 255, 0, 0.3);
+        background: rgba(204, 255, 0, 0.04);
+    }
+
+    &__head {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+    }
+
+    &__num {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 24px;
+        height: 24px;
+        padding: 0 6px;
+        border-radius: 6px;
+        background: #ccff00;
+        color: #07080b;
+        font-size: 12px;
+        font-weight: 800;
+        flex-shrink: 0;
+    }
+
+    &__title {
+        font-size: 15px;
+        font-weight: 700;
+        color: #fff;
+    }
+
+    &__list {
+        margin: 0;
+        padding-left: 18px;
+        font-size: 13px;
+        line-height: 1.5;
+        color: #c8ccd8;
+
+        li {
+            margin-bottom: 5px;
+
+            &:last-child {
+                margin-bottom: 0;
+            }
+        }
+
+        strong {
+            color: #fff;
+        }
+
+        kbd {
+            padding: 1px 6px;
+            font-size: 11px;
+            font-weight: 700;
+            color: #ccff00;
+            background: #12141c;
+            border: 1px solid rgba(204, 255, 0, 0.4);
+            border-radius: 4px;
+        }
+    }
+}
+
 /* Панель фильтров и сортировки */
 .filter-bar {
     display: flex;
@@ -135,6 +297,7 @@
 .modal__meta {
     flex: 1;
     min-width: 0;
+    width: 100%;
 }
 
 .modal__genres {
@@ -152,6 +315,93 @@
     background: rgba(204, 255, 0, 0.1);
     border: 1px solid rgba(204, 255, 0, 0.25);
     border-radius: 4px;
+}
+
+/* Кнопки быстрого переноса карточки по рядам в модалке (удобно с телефона) */
+.quick-tier-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 14px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+
+    &__label {
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #8e929f;
+        margin-right: 4px;
+    }
+
+    &__btn {
+        padding: 5px 10px;
+        min-width: 34px;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 800;
+        cursor: pointer;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        background: #12141c;
+        color: #d4d4d8;
+        transition: transform 0.1s ease, border-color 0.1s ease;
+
+        &:hover {
+            border-color: #ccff00;
+            color: #fff;
+        }
+
+        &.is-current {
+            border-color: transparent;
+            transform: scale(1.04);
+        }
+    }
+}
+
+/* Зона вставки картинки по Ctrl+V или загрузки файла */
+.paste-upload-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px dashed rgba(204, 255, 0, 0.4);
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+
+    &:hover {
+        border-color: #ccff00;
+        background: rgba(204, 255, 0, 0.06);
+    }
+
+    &__info {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        font-size: 12px;
+        color: #d4d4d8;
+
+        strong {
+            color: #ccff00;
+            font-size: 13px;
+        }
+    }
+
+    &__preview {
+        width: 42px;
+        height: 60px;
+        border-radius: 6px;
+        object-fit: cover;
+        background: #12141c;
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        flex-shrink: 0;
+    }
 }
 
 /* Крупные заметные контролы и кнопки */
@@ -337,6 +587,9 @@
 
 /* Карточки тир-листа */
 .tier-item {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
     transition: transform 0.14s ease, border-color 0.14s ease;
 
     &:hover {
@@ -387,5 +640,142 @@
         width: 100% !important;
         height: 100% !important;
         object-fit: contain !important;
+    }
+}
+
+/* Плавающий индикатор автосохранения в базу */
+.save-toast {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 9999;
+    padding: 9px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    background: #12141c;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    color: #fff;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+
+    &.is-visible {
+        opacity: 1;
+        transform: translateY(0);
+    }
+
+    &--saving {
+        border-color: rgba(255, 255, 255, 0.35);
+        color: #d4d4d8;
+    }
+
+    &--saved {
+        border-color: rgba(204, 255, 0, 0.6);
+        color: #ccff00;
+    }
+
+    &--error {
+        border-color: rgba(255, 92, 92, 0.7);
+        color: #ff5c5c;
+    }
+}
+
+/* Футер с копирайтом и юридическими разделами */
+.site-footer {
+    margin-top: 56px;
+    padding: 24px 16px 32px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    text-align: center;
+    font-size: 13px;
+    color: #8e929f;
+
+    &__inner {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+    }
+
+    &__sep {
+        color: rgba(255, 255, 255, 0.22);
+        user-select: none;
+    }
+
+    &__link {
+        color: #6ea8fe;
+        text-decoration: none;
+        transition: color 0.15s ease;
+
+        &:hover {
+            color: #ccff00;
+            text-decoration: underline;
+        }
+    }
+}
+
+/* Страница юридической документации (Privacy / Terms / DMCA) */
+.legal-card {
+    max-width: 820px;
+    padding: 26px 28px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #d4d4d8;
+    line-height: 1.65;
+    font-size: 15px;
+
+    @media (max-width: 600px) {
+        padding: 18px 16px;
+    }
+
+    &__updated {
+        display: inline-block;
+        margin-bottom: 18px;
+        padding: 4px 10px;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 700;
+        color: #ccff00;
+        background: rgba(204, 255, 0, 0.09);
+        border: 1px solid rgba(204, 255, 0, 0.25);
+    }
+
+    h2 {
+        margin: 22px 0 8px;
+        font-family: var(--font-display, 'Space Grotesk', sans-serif);
+        font-size: 18px;
+        color: #fff;
+    }
+
+    p {
+        margin: 0 0 12px;
+    }
+
+    ul {
+        margin: 0 0 14px;
+        padding-left: 20px;
+
+        li {
+            margin-bottom: 6px;
+        }
+    }
+
+    &__notice {
+        margin-top: 18px;
+        padding: 14px 16px;
+        border-radius: 8px;
+        background: rgba(204, 255, 0, 0.06);
+        border-left: 3px solid #ccff00;
+        font-size: 14px;
+        color: #e4e4e7;
+
+        strong {
+            color: #ccff00;
+        }
     }
 }
