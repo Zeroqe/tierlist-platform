@@ -74,6 +74,10 @@ function tr(enText, ruText) {
   return getLang() === 'ru' ? ruText : enText;
 }
 
+function isTouchDevice() {
+  return window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 768;
+}
+
 function getListVisibility(list) {
   if (list?.visibility === 'public' || list?.visibility === 'unlisted' || list?.visibility === 'private') {
     return list.visibility;
@@ -557,9 +561,9 @@ function renderHeader() {
     : `<button type="button" class="btn-hud" id="openAuthBtn">${t('signInBtn')}</button>`;
 
   headerControlsEl.innerHTML = `
-    <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+    <div class="header-actions">
       <button type="button" class="btn-hud" id="openHowToBtn" style="border-color:rgba(204,255,0,0.4); color:#ccff00;">
-        ? ${tr('How it works', 'Инструкция')}
+        ? ${tr('Guide', 'Инструкция')}
       </button>
       <div class="size-switch">
         <button type="button" class="size-switch__btn ${lang === 'en' ? 'is-active' : ''}" data-set-lang="en">EN</button>
@@ -597,7 +601,7 @@ function renderHeader() {
 function openAuthModal(mode = 'signin') {
   const isSignUp = mode === 'signup';
   const inputStyle =
-    'padding:12px 14px; font-size:15px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff;';
+    'padding:12px 14px; font-size:15px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff; width:100%;';
 
   openModal(`
     <h2 class="modal__title" style="margin-bottom:18px;">${isSignUp ? t('authTitleSignUp') : t('authTitleSignIn')}</h2>
@@ -660,7 +664,7 @@ function openCreateTierlistModal() {
     return;
   }
   const inputStyle =
-    'padding:12px 14px; font-size:15px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff;';
+    'padding:12px 14px; font-size:15px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff; width:100%;';
 
   openModal(`
     <h2 class="modal__title" style="margin-bottom:18px;">${t('createModalTitle')}</h2>
@@ -687,7 +691,7 @@ function openCreateTierlistModal() {
         </select>
       </label>
       <div id="createError" style="color:#ff5c5c; font-size:14px;"></div>
-      <div style="display:flex; gap:12px; margin-top:4px;">
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:4px;">
         <button type="submit" class="btn-hud">${t('createSubmit')}</button>
         <button type="button" class="btn-hud" data-close-modal>${t('cancel')}</button>
       </div>
@@ -731,7 +735,7 @@ function openListSettingsModal() {
   openModal(`
     <h2 class="modal__title" style="margin-bottom:16px;">${tr('Tier List Settings', 'Настройки тир-листа')}</h2>
     <form id="listSettingsForm" style="display:flex; flex-direction:column; gap:14px;">
-      <div style="display:grid; grid-template-columns: 1fr 160px; gap:10px;">
+      <div class="form-grid-title-cat">
         <label style="display:flex; flex-direction:column; gap:5px; font-size:13px;">
           <span>${t('listTitleLabel')}</span>
           <input type="text" name="title" required maxlength="80" value="${escapeHtml(list.title)}" style="${inputStyle}" />
@@ -748,7 +752,7 @@ function openListSettingsModal() {
       </div>
 
       <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap;">
-        <label style="display:flex; flex-direction:column; gap:5px; font-size:13px; flex:1; min-width:220px;">
+        <label style="display:flex; flex-direction:column; gap:5px; font-size:13px; flex:1; min-width:200px;">
           <span>${tr('Access / Visibility', 'Доступ к тир-листу')}</span>
           <select name="visibility" style="${inputStyle}">
             <option value="public" ${currentVisibility === 'public' ? 'selected' : ''}>🌐 ${tr('Public (visible in feed & profile)', 'Открытый (виден всем в ленте и профиле)')}</option>
@@ -762,12 +766,12 @@ function openListSettingsModal() {
       </div>
 
       <label style="display:flex; align-items:center; gap:10px; font-size:14px; cursor:pointer;">
-        <input type="checkbox" name="allow_comments" ${list.allow_comments === true ? 'checked' : ''} style="width:18px; height:18px; accent-color:#ccff00;" />
+        <input type="checkbox" name="allow_comments" ${list.allow_comments === true ? 'checked' : ''} style="width:18px; height:18px; accent-color:#ccff00; flex-shrink:0;" />
         <span>${tr('Allow comments under this tier list', 'Разрешить комментарии под этим тир-листом')}</span>
       </label>
 
       <div style="border-top:1px solid rgba(255,255,255,0.1); padding-top:12px;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
           <span style="font-size:13px; font-weight:700; color:#ccff00;">
             ${tr('Tier Rows (up to 10)', 'Ряды тиров (до 10 штук)')}
           </span>
@@ -775,7 +779,7 @@ function openListSettingsModal() {
             + ${tr('Add Row', 'Добавить ряд')}
           </button>
         </div>
-        <div id="tierRowsEditorList" style="display:flex; flex-direction:column; gap:8px; max-height:240px; overflow-y:auto; padding-right:4px;"></div>
+        <div id="tierRowsEditorList" style="display:flex; flex-direction:column; gap:8px; max-height:220px; overflow-y:auto; -webkit-overflow-scrolling:touch; padding-right:2px;"></div>
       </div>
 
       <div style="border-top:1px solid rgba(255,255,255,0.1); padding-top:12px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
@@ -788,7 +792,7 @@ function openListSettingsModal() {
       </div>
 
       <div id="listSettingsError" style="color:#ff5c5c; font-size:14px;"></div>
-      <div style="display:flex; gap:12px; margin-top:4px;">
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:4px;">
         <button type="submit" class="btn-hud">${t('saveBtn')}</button>
         <button type="button" class="btn-hud" data-close-modal>${t('cancel')}</button>
       </div>
@@ -805,12 +809,12 @@ function openListSettingsModal() {
     rowsListEl.innerHTML = draftTiers
       .map(
         (row, idx) => `
-        <div style="display:flex; align-items:center; gap:8px; background:rgba(255,255,255,0.03); padding:6px 8px; border-radius:8px; border:1px solid rgba(255,255,255,0.08);">
-          <input type="color" data-row-color="${idx}" value="${escapeHtml(row.color)}" style="width:34px; height:34px; border:none; background:none; cursor:pointer; padding:0;" />
-          <input type="text" data-row-label="${idx}" value="${escapeHtml(row.label)}" maxlength="24" required style="flex:1; padding:7px 10px; font-size:13px; border-radius:6px; background:#12141c; border:1px solid rgba(255,255,255,0.18); color:#fff;" />
-          <button type="button" data-row-up="${idx}" ${idx === 0 ? 'disabled' : ''} style="background:#12141c; border:1px solid rgba(255,255,255,0.15); color:#fff; border-radius:6px; width:30px; height:32px; cursor:pointer;">↑</button>
-          <button type="button" data-row-down="${idx}" ${idx === draftTiers.length - 1 ? 'disabled' : ''} style="background:#12141c; border:1px solid rgba(255,255,255,0.15); color:#fff; border-radius:6px; width:30px; height:32px; cursor:pointer;">↓</button>
-          <button type="button" data-row-del="${idx}" ${draftTiers.length <= 1 ? 'disabled' : ''} style="background:none; border:1px solid rgba(255,92,92,0.4); color:#ff5c5c; border-radius:6px; width:30px; height:32px; cursor:pointer;">✕</button>
+        <div style="display:flex; align-items:center; gap:5px; background:rgba(255,255,255,0.03); padding:6px; border-radius:8px; border:1px solid rgba(255,255,255,0.08);">
+          <input type="color" data-row-color="${idx}" value="${escapeHtml(row.color)}" style="width:28px; height:32px; flex-shrink:0; border:none; background:none; cursor:pointer; padding:0;" />
+          <input type="text" data-row-label="${idx}" value="${escapeHtml(row.label)}" maxlength="24" required style="flex:1; min-width:0; padding:6px 8px; font-size:13px; border-radius:6px; background:#12141c; border:1px solid rgba(255,255,255,0.18); color:#fff;" />
+          <button type="button" data-row-up="${idx}" ${idx === 0 ? 'disabled' : ''} style="background:#12141c; border:1px solid rgba(255,255,255,0.15); color:#fff; border-radius:6px; width:26px; height:32px; flex-shrink:0; cursor:pointer; padding:0;">↑</button>
+          <button type="button" data-row-down="${idx}" ${idx === draftTiers.length - 1 ? 'disabled' : ''} style="background:#12141c; border:1px solid rgba(255,255,255,0.15); color:#fff; border-radius:6px; width:26px; height:32px; flex-shrink:0; cursor:pointer; padding:0;">↓</button>
+          <button type="button" data-row-del="${idx}" ${draftTiers.length <= 1 ? 'disabled' : ''} style="background:none; border:1px solid rgba(255,92,92,0.4); color:#ff5c5c; border-radius:6px; width:26px; height:32px; flex-shrink:0; cursor:pointer; padding:0;">✕</button>
         </div>
       `
       )
@@ -949,7 +953,7 @@ function openEditProfileModal(profile) {
         <textarea name="bio" rows="3" maxlength="200" placeholder="${tr('Tell something about your taste in games & movies...', 'Пара слов о ваших вкусах в играх и кино...')}" style="${inputStyle}">${escapeHtml(profile.bio || '')}</textarea>
       </label>
       <div id="profileEditError" style="color:#ff5c5c; font-size:14px;"></div>
-      <div style="display:flex; gap:12px; margin-top:4px;">
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:4px;">
         <button type="submit" class="btn-hud">${t('saveBtn')}</button>
         <button type="button" class="btn-hud" data-close-modal>${t('cancel')}</button>
       </div>
@@ -1017,7 +1021,7 @@ function buildTierlistCardsHtml(lists) {
           <div>
             <div class="hud-card__top">
               <span class="hud-card__num">#${num}</span>
-              <div style="display:flex; align-items:center; gap:6px;">
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
                 ${visBadge}
                 <span class="hud-card__meta">${escapeHtml(formatCategory(list.category))}</span>
               </div>
@@ -1095,7 +1099,7 @@ async function renderFeedView() {
           return `<button type="button" class="genre-chip ${feedState.category === cat ? 'is-active' : ''}" data-feed-cat="${cat}">${escapeHtml(label)}</button>`;
         }).join('')}
       </div>
-      <div class="filter-bar__controls" style="flex-wrap:wrap;">
+      <div class="filter-bar__controls">
         <input
           type="search"
           id="feedSearchInput"
@@ -1104,9 +1108,9 @@ async function renderFeedView() {
           placeholder="${tr('Search by title or author...', 'Поиск по названию или автору...')}"
         />
         <select id="feedSortSelect" class="sort-control__select">
-          <option value="newest" ${feedState.sort === 'newest' ? 'selected' : ''}>${tr('Newest', 'Сначала новые')}</option>
+          <option value="newest" ${feedState.sort === 'newest' ? 'selected' : ''}>${tr('Newest', 'Новые')}</option>
           <option value="top" ${feedState.sort === 'top' ? 'selected' : ''}>${tr('Most Liked', 'По лайкам')}</option>
-          <option value="items" ${feedState.sort === 'items' ? 'selected' : ''}>${tr('Most Items', 'По кол-ву карточек')}</option>
+          <option value="items" ${feedState.sort === 'items' ? 'selected' : ''}>${tr('Most Items', 'По карточкам')}</option>
         </select>
       </div>
     </div>
@@ -1260,7 +1264,7 @@ async function renderUserProfileView(usernameOrSelf) {
         </div>
         ${
           isOwnProfile
-            ? `<div class="section-head__actions" style="display:flex; gap:10px; flex-wrap:wrap;">
+            ? `<div class="section-head__actions">
                  <button type="button" class="btn-hud" id="editProfileBtn">✎ ${tr('Edit Profile', 'Редактировать профиль')}</button>
                  <button type="button" class="btn-hud" id="createFromProfileBtn">${t('createBtn')}</button>
                </div>`
@@ -1302,18 +1306,18 @@ function openQuickBatchModal() {
       ${tr('Click results to add them straight to the bottom Unranked pool without closing this window.', 'Кликай по результатам поиска — они сразу улетят в нижний пул, откуда их удобно раскидать по рядам.')}
     </p>
 
-    <div style="display:flex; gap:8px; margin-bottom:12px;">
+    <div class="batch-search-bar">
       <select id="batchSource" style="padding:10px 12px; font-size:14px; font-weight:600; border-radius:8px; background:#12141c; border:1px solid rgba(204,255,0,0.4); color:#ccff00;">
         <option value="Games" ${defaultSearchSource === 'Games' ? 'selected' : ''}>${t('catGames')}</option>
         <option value="Movies" ${defaultSearchSource === 'Movies' ? 'selected' : ''}>${t('catMovies')}</option>
         <option value="TV Series" ${defaultSearchSource === 'TV Series' ? 'selected' : ''}>${t('catSeries')}</option>
       </select>
-      <input type="text" id="batchQuery" placeholder="${tr('Search game, movie or series...', 'Поиск игры, фильма или сериала...')}" style="flex:1; padding:10px 14px; font-size:14px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff;" />
+      <input type="text" id="batchQuery" placeholder="${tr('Search game, movie or series...', 'Поиск игры, фильма или сериала...')}" style="flex:1; min-width:0; padding:10px 14px; font-size:14px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff;" />
       <button type="button" class="btn-hud" id="batchSearchBtn">${tr('Search', 'Найти')}</button>
     </div>
 
     <div id="batchStatus" style="font-size:13px; color:#ccff00; min-height:20px; margin-bottom:10px;"></div>
-    <div id="batchResults" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; max-height:360px; overflow-y:auto;"></div>
+    <div id="batchResults" class="media-results-grid"></div>
   `);
 
   const qInput = document.getElementById('batchQuery');
@@ -1321,7 +1325,9 @@ function openQuickBatchModal() {
   const resultsEl = document.getElementById('batchResults');
   const statusEl = document.getElementById('batchStatus');
 
-  qInput?.focus();
+  if (!isTouchDevice()) {
+    qInput?.focus();
+  }
 
   const runBatchSearch = async () => {
     const q = qInput?.value || '';
@@ -1337,9 +1343,9 @@ function openQuickBatchModal() {
     resultsEl.innerHTML = found
       .map(
         (item, idx) => `
-        <button type="button" data-batch-pick="${idx}" style="display:flex; flex-direction:column; gap:6px; padding:8px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.16); color:#fff; cursor:pointer; text-align:left; transition:border-color 0.15s;">
+        <button type="button" data-batch-pick="${idx}" style="display:flex; flex-direction:column; gap:6px; padding:8px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.16); color:#fff; cursor:pointer; text-align:left; transition:border-color 0.15s; min-width:0;">
           <img src="${escapeHtml(item.image_url)}" alt="" style="width:100%; aspect-ratio:2/3; object-fit:cover; border-radius:5px;" onerror="if(this.dataset.fb && this.src!==this.dataset.fb){this.src=this.dataset.fb;}else{this.style.display='none';}" data-fb="${escapeHtml(item.fallback_url || '')}" />
-          <span style="font-size:12px; font-weight:700; line-height:1.25;">
+          <span style="font-size:12px; font-weight:700; line-height:1.25; overflow-wrap:anywhere;">
             ${escapeHtml(item.title)} ${item.year ? `(${item.year})` : ''}
           </span>
         </button>
@@ -1421,7 +1427,7 @@ function openItemEditorModal(existingItem = null) {
     <h2 class="modal__title" style="margin-bottom:16px;">${existingItem ? t('itemModalEdit') : t('itemModalAdd')}</h2>
 
     <div style="margin-bottom:16px; padding:12px; border-radius:10px; background:rgba(204,255,0,0.06); border:1px solid rgba(204,255,0,0.3);">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
         <span style="font-size:13px; color:#ccff00; font-weight:700;">
           ⚡ ${tr('Auto-Fill Cover & Genres', 'Автопоиск обложки и жанров')}
         </span>
@@ -1431,15 +1437,15 @@ function openItemEditorModal(existingItem = null) {
           <option value="TV Series" ${defaultSearchSource === 'TV Series' ? 'selected' : ''}>${t('catSeries')}</option>
         </select>
       </div>
-      <div style="display:flex; gap:10px;">
-        <input type="text" id="mediaSearchInput" value="${escapeHtml(existingItem?.title || '')}" placeholder="${tr('Type title (game, movie, series)...', 'Введите название игры, фильма или сериала...')}" style="${inputStyle}" />
+      <div style="display:flex; gap:8px;">
+        <input type="text" id="mediaSearchInput" value="${escapeHtml(existingItem?.title || '')}" placeholder="${tr('Type title (game, movie, series)...', 'Название игры, фильма или сериала...')}" style="${inputStyle}" />
         <button type="button" class="btn-hud" id="mediaSearchBtn" style="flex-shrink:0;">${tr('Search', 'Найти')}</button>
       </div>
-      <div id="mediaSearchResults" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-top:10px;"></div>
+      <div id="mediaSearchResults" class="media-results-grid" style="margin-top:10px; max-height:220px;"></div>
     </div>
 
     <form id="itemEditorForm" style="display:flex; flex-direction:column; gap:12px;">
-      <div style="display:grid; grid-template-columns: 1fr 150px; gap:10px;">
+      <div class="form-grid-title-tier">
         <label style="display:flex; flex-direction:column; gap:5px; font-size:14px;">
           <span>${t('itemTitleLabel')}</span>
           <input type="text" name="title" required value="${escapeHtml(existingItem?.title || '')}" style="${inputStyle}" />
@@ -1457,7 +1463,7 @@ function openItemEditorModal(existingItem = null) {
         </label>
       </div>
 
-      <div style="display:grid; grid-template-columns: 1fr 190px; gap:10px;">
+      <div class="form-grid-img-fit">
         <label style="display:flex; flex-direction:column; gap:5px; font-size:14px;">
           <span>${t('itemImageLabel')}</span>
           <input type="text" name="image_url" placeholder="https://... ${tr('or paste via Ctrl+V', 'или вставь через Ctrl+V')}" value="${escapeHtml(initialCleanImg)}" style="${inputStyle}" />
@@ -1474,7 +1480,7 @@ function openItemEditorModal(existingItem = null) {
       <label class="paste-upload-box" id="pasteUploadZone">
         <input type="file" id="itemFileInput" accept="image/*" style="display:none;" />
         <div class="paste-upload-box__info">
-          <strong>📋 ${tr('Press Ctrl+V to paste image or click to upload file', 'Нажми Ctrl+V чтобы вставить картинку из буфера или кликни для выбора файла')}</strong>
+          <strong>📋 ${tr('Press Ctrl+V to paste image or tap to upload file', 'Нажми Ctrl+V чтобы вставить картинку или нажми для выбора файла')}</strong>
           <span id="pasteUploadStatus">${tr('Auto-compressed to lightweight WebP', 'Автосжатие в лёгкий WebP')}</span>
         </div>
         <img id="editorCoverPreview" class="paste-upload-box__preview" src="${escapeHtml(initialCleanImg)}" alt="" style="${initialCleanImg ? '' : 'display:none;'}" />
@@ -1488,7 +1494,7 @@ function openItemEditorModal(existingItem = null) {
         <span>${t('itemReasonLabel')}</span>
         <textarea name="reason" rows="2" style="${inputStyle}">${escapeHtml(existingItem?.reason || '')}</textarea>
       </label>
-      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+      <div class="form-grid-2col">
         <label style="display:flex; flex-direction:column; gap:5px; font-size:14px;">
           <span>${t('itemProsLabel')}</span>
           <textarea name="pros" rows="2" style="${inputStyle}">${escapeHtml(existingItem?.pros || '')}</textarea>
@@ -1499,8 +1505,8 @@ function openItemEditorModal(existingItem = null) {
         </label>
       </div>
       <div id="itemFormError" style="color:#ff5c5c; font-size:14px;"></div>
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px; gap:10px;">
-        <div style="display:flex; gap:10px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; margin-top:6px; gap:10px;">
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
           <button type="submit" class="btn-hud">${t('saveBtn')}</button>
           <button type="button" class="btn-hud" data-close-modal>${t('cancel')}</button>
         </div>
@@ -1594,7 +1600,7 @@ function openItemEditorModal(existingItem = null) {
     resultsBox.innerHTML = found
       .map(
         (item, idx) => `
-        <button type="button" data-pick-idx="${idx}" style="display:flex; align-items:center; gap:8px; padding:8px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.16); color:#fff; cursor:pointer; text-align:left;">
+        <button type="button" data-pick-idx="${idx}" style="display:flex; align-items:center; gap:8px; padding:8px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.16); color:#fff; cursor:pointer; text-align:left; min-width:0;">
           <img src="${escapeHtml(item.image_url)}" alt="" style="width:38px; height:54px; object-fit:cover; border-radius:4px; flex-shrink:0;" onerror="if(this.dataset.fb && this.src!==this.dataset.fb){this.src=this.dataset.fb;}else{this.style.display='none';}" data-fb="${escapeHtml(item.fallback_url || '')}" />
           <span style="font-size:12px; font-weight:600; line-height:1.25; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;">
             ${escapeHtml(item.title)} ${item.year ? `(${item.year})` : ''}
@@ -2070,6 +2076,7 @@ function renderCardHtml(item, isOwner) {
   const contain = isItemContain(item);
   const safeTitle = escapeHtml(item.title);
   const bgStyle = contain && thumbUrl ? `style='${formatCssBgVar(thumbUrl)}'` : '';
+  const allowHtml5Drag = isOwner && !isTouchDevice();
 
   const media = cleanUrl
     ? `<img
@@ -2083,7 +2090,7 @@ function renderCardHtml(item, isOwner) {
        />`
     : `<div class="tier-item__fallback">${safeTitle}</div>`;
   return `
-    <div class="tier-item ${contain ? 'is-landscape' : ''}" data-item-id="${item.id}" draggable="${isOwner ? 'true' : 'false'}" ${bgStyle}>
+    <div class="tier-item ${contain ? 'is-landscape' : ''}" data-item-id="${item.id}" draggable="${allowHtml5Drag ? 'true' : 'false'}" ${bgStyle}>
       ${media}
       <div class="tier-item__hint">${safeTitle}</div>
     </div>
@@ -2184,13 +2191,13 @@ function renderListBoard() {
                 const canDel = currentUser && (currentUser.id === c.user_id || isOwner);
                 return `
                   <div style="padding:14px; border:1px solid rgba(255,255,255,0.1); border-radius:8px; background:rgba(255,255,255,0.03); display:flex; justify-content:space-between; gap:12px;">
-                    <div>
+                    <div style="min-width:0; overflow-wrap:anywhere;">
                       <a href="#/u/${encodeURIComponent(cUsername)}" style="font-size:13px; font-weight:700; color:#ccff00; text-decoration:none; display:inline-block; margin-bottom:4px;">${escapeHtml(cAuthor)}</a>
                       <div style="font-size:15px; line-height:1.45;">${escapeHtml(c.body)}</div>
                     </div>
                     ${
                       canDel
-                        ? `<button type="button" data-del-comment="${c.id}" style="background:none; border:none; color:#ff5c5c; font-size:16px; cursor:pointer;">✕</button>`
+                        ? `<button type="button" data-del-comment="${c.id}" style="background:none; border:none; color:#ff5c5c; font-size:16px; cursor:pointer; flex-shrink:0;">✕</button>`
                         : ''
                     }
                   </div>
@@ -2204,8 +2211,8 @@ function renderListBoard() {
             <h3 style="margin-bottom:14px; font-family:'Space Grotesk',sans-serif; font-size:18px;">${t('commentsTitle')} (${comments.length})</h3>
             ${
               currentUser
-                ? `<form id="commentForm" style="display:flex; gap:10px; margin-bottom:18px;">
-                     <input type="text" name="body" required maxlength="500" placeholder="${t('commentPlaceholder')}" style="flex:1; padding:12px 14px; font-size:14px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff;" />
+                ? `<form id="commentForm" class="comment-form">
+                     <input type="text" name="body" required maxlength="500" placeholder="${t('commentPlaceholder')}" style="flex:1; min-width:0; padding:12px 14px; font-size:14px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff;" />
                      <button type="submit" class="btn-hud">${t('postCommentBtn')}</button>
                    </form>`
                 : `<p style="font-size:14px; opacity:0.75; margin-bottom:14px;">${t('signInToComment')}</p>`
@@ -2216,14 +2223,18 @@ function renderListBoard() {
       })()
     : '';
 
-  const visBadge = getVisibilityBadgeHtml(visibility, 'margin-left:8px;');
+  const visBadge = getVisibilityBadgeHtml(visibility, 'margin-left:6px;');
+  const mobileHintText = tr(
+    'Tap any card to move it to another row or view review (or hold to drag).',
+    'Нажми на карточку, чтобы перенести её в другой ряд или открыть отзыв (либо зажми пальцем для перетаскивания).'
+  );
 
   appEl.innerHTML = `
     <div class="section-head">
       <div class="section-head__left">
         <a href="#/" class="btn-hud">${t('backToFeed')}</a>
-        <div>
-          <h1 class="section-head__title" style="display:flex; align-items:center; flex-wrap:wrap;">
+        <div style="min-width:0;">
+          <h1 class="section-head__title" style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
             ${escapeHtml(list.title)}${visBadge}
           </h1>
           <span class="section-head__tag">
@@ -2260,7 +2271,7 @@ function renderListBoard() {
       </div>
     </div>
 
-    ${isOwner ? `<p class="drag-hint">${t('dragHint')}</p>` : ''}
+    ${isOwner ? `<p class="drag-hint">${isTouchDevice() ? mobileHintText : t('dragHint')}</p>` : ''}
     ${genresBar}
     <div class="tier-board ${boardSizeClass}">${rowsHtml}</div>
     ${unrankedHtml}
