@@ -1,84 +1,151 @@
 import { tr } from './shared.js';
 import { openModal } from './modal.js';
+import { modalContentEl } from './store.js';
 
-/* ---------- МОДАЛКА С ИНСТРУКЦИЕЙ ---------- */
 export function openHowToUseModal() {
+  const sections = [
+    [
+      tr(
+        "Your first board",
+        "Первая доска"
+      ),
+      tr(
+        "Sign in and click <b>+ New Tier List</b>. Give it a name like “Games of the year”, pick a category and choose who can see it.",
+        "Войди и нажми <b>+ Создать тир-лист</b>. Назови его, например, «Игры года», выбери категорию и реши, кто увидит список."
+      ),
+      tr(
+        "Click <b>+ Add Item</b>, search for “Portal” and pick a result. The editor fills in the title, cover and available genres. Save the card.",
+        "Нажми <b>+ Добавить карточку</b>, найди Portal и выбери результат. Редактор подставит название, обложку и доступные жанры. Сохрани карточку."
+      ),
+      tr(
+        "Use <b>Quick Add to Pool</b> to collect several titles before ranking. The pool below the board holds everything you haven’t rated yet.",
+        "Хочешь сначала собрать подборку? Нажми <b>Быстро накидать</b>. Карточки без оценки попадут в пул под доской."
+      ),
+      tr(
+        "Move your favorite to <b>S</b>, the top row. Changes save automatically. To take back the last move, click <b>Undo</b> while the save notice is visible.",
+        "Перетащи любимую игру в верхний ряд <b>S</b>. Ходы сохраняются автоматически. Передумал? Нажми <b>Отменить</b>, пока видно уведомление о сохранении."
+      )
+    ],
+    [
+      tr(
+        "Covers, rows and PNG",
+        "Обложки, ряды и PNG"
+      ),
+      tr(
+        "In the card editor, paste an image with <kbd>Ctrl+V</kbd>, upload a file or paste an image URL.",
+        "В редакторе карточки вставь картинку через <kbd>Ctrl+V</kbd>, выбери файл или укажи ссылку на изображение."
+      ),
+      tr(
+        "Wide poster? Choose <b>Full (no crop)</b> or add <code>#contain</code> to the end of the URL, as in <code>https://example.com/art.jpg#contain</code>. The whole image fits over a blurred background.",
+        "Постер обрезается? Выбери <b>Не обрезать</b> или допиши <code>#contain</code> в конце ссылки, например <code>https://example.com/art.jpg#contain</code>. Вся картинка поместится на размытом фоне."
+      ),
+      tr(
+        "In <b>Settings</b>, add rows, rename them or change their colors. Try “Play again” instead of S. Removing a row sends its cards back to the pool.",
+        "В <b>Настройках</b> добавь ряды, поменяй названия и цвета. Например, назови S «Пройду ещё раз». Если удалить ряд, карточки вернутся в пул."
+      ),
+      tr(
+        "Choose a card size and click <b>PNG</b> to download the visible rows. The pool stays out of the picture. Clear filters first to include every ranked card.",
+        "Выбери размер карточек и нажми <b>PNG</b>. В файл попадут видимые ряды без пула. Чтобы сохранить все оценки, сначала сбрось фильтры."
+      )
+    ],
+    [
+      tr(
+        "Drag, duel or spin",
+        "Перетаскивание, дуэли и рулетка"
+      ),
+      tr(
+        "<b>Drag</b> with a mouse or hold a card briefly on your phone and slide it to a row. You can also tap the card and choose a row. If dragging is off, clear the search and genre filter.",
+        "<b>Перетаскивай</b> мышью или ненадолго зажми карточку пальцем и сдвинь её в ряд. Можно просто нажать на карточку и выбрать ряд. Не двигается? Очисти поиск и фильтр жанра."
+      ),
+      tr(
+        "<b>1v1 Duels</b> appear with two or more cards in the pool. Pick the winner with <kbd>←</kbd> or <kbd>→</kbd>, call a draw or skip a pair. Click <b>Finish & Rank Now</b> to sort the pool into rows by Elo rating.",
+        "<b>Дуэли 1 на 1</b> появятся, когда в пуле будет хотя бы две карточки. Выбирай победителя стрелками <kbd>←</kbd> и <kbd>→</kbd>, объявляй ничью или пропускай пару. Нажми <b>Завершить и распределить</b>, чтобы разложить пул по рядам по рейтингу Elo."
+      ),
+      tr(
+        "<b>Roulette</b> picks a random card from the pool. Choose its row or spin again. Turn on auto-spin to get the next card after each rating.",
+        "<b>Рулетка</b> выберет случайную карточку из пула. Укажи ряд или крути ещё раз. Включи автопрокрутку, чтобы после каждой оценки сразу получать следующую карточку."
+      )
+    ],
+    [
+      tr(
+        "Who can see your list?",
+        "Кто видит список?"
+      ),
+      tr(
+        "<b>Public</b> · Anyone can find it in the community feed and on your profile.",
+        "<b>Открытый</b> · Все видят список в общей ленте и твоём профиле."
+      ),
+      tr(
+        "<b>Link only</b> · Hidden from the feed. Anyone with the link can open it, even if someone forwards it.",
+        "<b>Только по ссылке</b> · В ленте списка нет. Открыть его может любой, кому перешлют ссылку."
+      ),
+      tr(
+        "<b>Friends only</b> · You and your confirmed friends can open it. A pending request doesn’t count.",
+        "<b>Только для друзей</b> · Доступ есть у тебя и подтверждённых друзей. Одной заявки недостаточно."
+      ),
+      tr(
+        "<b>Private</b> · Only you can open it. Change access later in Settings.",
+        "<b>Закрытый</b> · Список видишь только ты. Доступ можно изменить в настройках."
+      ),
+      tr(
+        "<b>Blind Link</b> hides your ratings without changing access. Your friend sees a pool and can choose <b>Start Ranking Mine</b> to rank a separate copy or <b>Show Author Ratings</b> to reveal your rows.",
+        "<b>Без спойлеров</b> скрывает оценки, но сохраняет права доступа. Друг увидит пул и сможет нажать <b>Начать проходить</b>, чтобы заполнить свою копию, или <b>Показать оценки автора</b>, чтобы открыть твои ряды."
+      )
+    ],
+    [
+      tr(
+        "Friends and taste match",
+        "Друзья и совпадение вкусов"
+      ),
+      tr(
+        "Open your profile → <b>Friends</b>. Search for a handle like <code>@alex</code> and click <b>+ Add friend</b>. You can accept incoming requests or cancel sent ones on the same tab.",
+        "Открой свой профиль → <b>Друзья</b>. Введи ник, например <code>@alex</code>, и нажми <b>+ Добавить в друзья</b>. Здесь же можно принять входящую заявку или отменить свою."
+      ),
+      tr(
+        "Once accepted, switch to <b>Friends feed</b> on the home page to see public and friends-only lists from your friends.",
+        "После подтверждения открой <b>Ленту друзей</b> на главной. Там собраны открытые списки друзей и их публикации только для друзей."
+      ),
+      tr(
+        "<b>Taste match</b> next to a friend’s name uses titles you both rated in public and friends-only lists. The top row scores 100, the bottom 0. Repeat ratings are averaged per person. Subtract the average gap from 100 to get your match.",
+        "<b>Совпадение вкусов</b> рядом с ником друга учитывает общие названия, которые вы оба оценили в открытых и дружеских списках. Верхний ряд даёт 100 баллов, нижний — 0. Повторные оценки каждого игрока усредняются. Из 100 вычитается средняя разница ваших баллов."
+      ),
+      tr(
+        "For example, if the only shared game is in S for you and A for Alex on a five-row board, you match <b>75%</b>. Unranked cards don’t count.",
+        "Например, у тебя единственная общая игра в S, а у друга в A. При пяти рядах совпадение составит <b>75%</b>. Карточки из пула не учитываются."
+      )
+    ],
+    [
+      tr(
+        "Compare two lists or merge up to five",
+        "Сравнение и сводный тир-лист"
+      ),
+      tr(
+        "Open a board and click <b>Compare</b>. Pick a friend, then click their list to see where you agree and which titles split your opinions. You can also paste a list link.",
+        "Открой доску и нажми <b>Сравнить</b>. Выбери друга и одним нажатием на его список запусти сравнение. Увидишь, где вы сошлись, а где оценки разошлись. Можно и просто вставить ссылку."
+      ),
+      tr(
+        "Open <b>Squad Merge</b> from a board or the home page. Add 2–5 lists using friends or links. The group board updates automatically using the average scores.",
+        "Открой <b>Сводный</b> на доске или <b>Сводный тир-лист</b> на главной. Собери 2–5 списков через выбор друзей или по ссылкам. Общая доска пересчитается автоматически по средним оценкам."
+      ),
+      tr(
+        "<b>Common Only</b> keeps titles rated in at least two lists. Switch to all titles for the full selection, then click <b>Save as My Tier List</b>. Use the same spelling across lists so titles match.",
+        "<b>Только общие</b> оставит названия с оценками хотя бы в двух списках. Можно показать все тайтлы и нажать <b>Сохранить себе как тир-лист</b>. Чтобы игра совпала у всех, пишите её название одинаково."
+      )
+    ]
+  ];
+
   openModal(`
-    <h2 class="modal__title" style="margin-bottom:6px;">
-      📖 ${tr('Quick Guide: How to Use This Site', 'Как пользоваться сайтом: простая инструкция')}
-    </h2>
-    <p style="font-size:13px; color:#a1a1aa; margin:0 0 16px;">
-      ${tr(
-        'Everything you can do here — from creating your own tier list in 1 minute to ranking and comparing with friends.',
-        'Краткая шпаргалка: как за минуту собрать свой тир-лист, пройти список друга вслепую и сравнить вкусы компании.'
-      )}
-    </p>
-
-    <div class="guide-grid">
-      <div class="guide-step">
-        <div class="guide-step__head">
-          <span class="guide-step__num">1</span>
-          <span class="guide-step__title">${tr('Create & Privacy Modes', 'Создай список и выбери доступ')}</span>
-        </div>
-        <ul class="guide-step__list">
-          <li>${tr('Click <strong>Sign In</strong> in the top-right corner and register in 10 seconds.', 'Нажми <strong>Войти</strong> в правом верхнем углу и зарегистрируйся за 10 секунд.')}</li>
-          <li>${tr('Click <strong>+ Create Tier List</strong>, enter a title, and pick a category.', 'Нажми <strong>+ Создать тир-лист</strong>, введи название и выбери категорию.')}</li>
-          <li>${tr('Choose visibility: <strong>Public</strong> (in feed), <strong>Link only</strong> (hidden from feed, open by link), or <strong>Private</strong> (only you).', 'Выбери доступ: <strong>Открытый</strong> (виден всем), <strong>По ссылке</strong> (скрыт из ленты, доступен по прямой ссылке) или <strong>Закрытый</strong> (только для тебя).')}</li>
-        </ul>
-      </div>
-
-      <div class="guide-step">
-        <div class="guide-step__head">
-          <span class="guide-step__num">2</span>
-          <span class="guide-step__title">${tr('Add Covers, Roulette & 1v1 Duels', 'Обложки, Рулетка и Дуэли 1 на 1')}</span>
-        </div>
-        <ul class="guide-step__list">
-          <li><strong>⚡ ${tr('Quick Add to Pool', 'Быстро накидать')}:</strong> ${tr('click search results one by one — covers & genres fill in automatically.', 'просто кликай по результатам поиска, обложки и жанры подтянутся сами.')}</li>
-          <li><strong>🎲 ${tr('Roulette', 'Рулетка')}:</strong> ${tr('spins a random card from your pool so you can rapid-fire rank your list in 1 tap.', 'вытягивает случайную карточку из пула, чтобы быстро раскидать список в 1 тап.')}</li>
-          <li><strong>⚔️ ${tr('1v1 Duels', 'Дуэли 1 на 1')}:</strong> ${tr('pick the winner between two cards — Elo rating automatically sorts your entire pool into S–D tiers.', 'выбирай лучшую из двух карточек — алгоритм сам распределит весь пул по рядам.')}</li>
-        </ul>
-      </div>
-
-      <div class="guide-step">
-        <div class="guide-step__head">
-          <span class="guide-step__num">3</span>
-          <span class="guide-step__title">${tr('Rank on PC & Phone', 'Как двигать карточки (ПК и Телефон)')}</span>
-        </div>
-        <ul class="guide-step__list">
-          <li><strong>💻 ${tr('On PC', 'На компьютере')}:</strong> ${tr('drag cards with your mouse, or open a card and press <kbd>1</kbd>–<kbd>9</kbd> to assign a row.', 'перетаскивай карточки мышкой или открой карточку и нажми <kbd>1</kbd>–<kbd>9</kbd> на клавиатуре.')}</li>
-          <li><strong>📱 ${tr('On Phone', 'На телефоне')}:</strong> ${tr('tap a card and hit the row button (<kbd>S</kbd>, <kbd>A</kbd>, <kbd>B</kbd>...) inside the popup — or hold for 0.2s and drag.', 'нажми на карточку и выбери нужный ряд (<kbd>S</kbd>, <kbd>A</kbd>, <kbd>B</kbd>...) в окне, либо зажми пальцем на 0.2с и перетащи.')}</li>
-          <li><strong>↩ ${tr('Undo', 'Отмена хода')}:</strong> ${tr('made a misclick? Hit <strong>Undo</strong> in the bottom-right toast within 4 seconds.', 'случайно кинул не туда? Нажми <strong>Отменить</strong> в уведомлении в правом нижнем углу.')}</li>
-        </ul>
-      </div>
-
-      <div class="guide-step">
-        <div class="guide-step__head">
-          <span class="guide-step__num">4</span>
-          <span class="guide-step__title">${tr('Custom Rows & Liked Lists', 'Свои ряды и Понравившиеся')}</span>
-        </div>
-        <ul class="guide-step__list">
-          <li>${tr('Click <strong>⚙ Settings</strong> inside your list to rename rows, change colors, or add up to 10 rows.', 'Нажми <strong>⚙ Настройки</strong> внутри своего списка, чтобы переименовать ряды, сменить цвета или добавить до 10 рядов.')}</li>
-          <li>${tr('Like any friend’s list with <strong>♥</strong> to save it in the <strong>Liked</strong> tab of your profile (even unlisted ones).', 'Ставь <strong>♥</strong> спискам друзей — они сохранятся во вкладке <strong>Понравившиеся</strong> в профиле (даже скрытые по ссылке).')}</li>
-        </ul>
-      </div>
-
-      <div class="guide-step guide-step--wide">
-        <div class="guide-step__head">
-          <span class="guide-step__num">5</span>
-          <span class="guide-step__title">${tr('Blind Template, Compare & Squad Merge', 'Шаблон без спойлеров, Сравнение и Сводный тир-лист')}</span>
-        </div>
-        <ul class="guide-step__list">
-          <li><strong>🙈 ${tr('Spoiler-Free Link', 'Ссылка без спойлеров')}:</strong> ${tr('send a friend a link where your ratings are hidden until they rank the list themselves.', 'скинь другу ссылку, где твои оценки скрыты, чтобы он прошёл список вслепую.')}</li>
-          <li><strong>🆚 ${tr('Compare by Link', 'Сравнить по ссылке')}:</strong> ${tr('paste a friend’s link to see your <strong>Taste Match %</strong>, biggest clashes, and exact matches.', 'вставь ссылку друга и сразу увидишь <strong>% совпадения вкусов</strong>, главные споры и совпадения.')}</li>
-          <li><strong>👥 ${tr('Squad Merge', 'Сводный тир-лист')}:</strong> ${tr('combine 2–5 links from friends to generate an average group tier list and find the biggest group controversies.', 'объедини 2–5 ссылок друзей в общий рейтинг компании с расчётом среднего балла.')}</li>
-        </ul>
-      </div>
-    </div>
-
-    <div style="display:flex; justify-content:flex-end; margin-top:16px;">
-      <button type="button" class="btn-hud" data-close-modal style="border-color:#ccff00; color:#ccff00;">
-        ${tr('Got it!', 'Понятно, погнали')}
-      </button>
+    <div class="guide">
+      <h2 class="modal__title">${tr('Your first tier list in a minute', 'Первый тир-лист за минуту')}</h2>
+      <p>${tr('Start with three games. Rank them, then send a blind link to a friend.', 'Начни с трёх игр. Расставь их по местам и отправь другу ссылку без спойлеров.')}</p>
+      ${sections.map(([title, ...steps], i) => `
+        <details ${i === 0 ? 'open' : ''}>
+          <summary><span>${i + 1}</span>${title}</summary>
+          <ul>${steps.map(step => `<li>${step}</li>`).join('')}</ul>
+        </details>
+      `).join('')}
+      <button type="button" class="btn-hud" data-close-modal>${tr('Got it!', 'Понятно, погнали')}</button>
     </div>
   `);
+  modalContentEl.closest('.modal__dialog').scrollTop = 0;
 }

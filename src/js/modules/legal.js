@@ -1,6 +1,6 @@
 import { t } from '../i18n.js';
 import { appEl } from './store.js';
-import { escapeHtml, tr } from './shared.js';
+import { escapeHtml, supportLink, tr } from './shared.js';
 
 const LEGAL_CONTACT_EMAIL = 'tierlist.app.legal@gmail.com';
 function getSiteBrandName() {
@@ -35,6 +35,7 @@ export function renderFooter() {
       <a href="#/terms" class="site-footer__link">Terms of Use</a>
       <span class="site-footer__sep">|</span>
       <a href="#/dmca" class="site-footer__link">DMCA</a>
+      ${supportLink()}
     </div>
   `;
 }

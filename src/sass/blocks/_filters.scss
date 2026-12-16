@@ -143,97 +143,87 @@ body {
     }
 }
 
-/* Карточки пошаговой инструкции внутри модалки */
-.guide-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    max-height: 65vh;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-    padding-right: 4px;
+.support-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    max-width: 100%;
+    padding: 8px 12px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
+    text-decoration: none;
+    text-align: center;
 
-    @media (max-width: 640px) {
-        grid-template-columns: minmax(0, 1fr);
-        max-height: 60dvh;
+    &:hover, &:focus-visible {
+        background: var(--bg-card-hover);
+        border-color: var(--accent-amber);
     }
+
+    @media (prefers-color-scheme: light) {
+        background: var(--text-primary);
+        color: var(--bg-page);
+        &:hover, &:focus-visible { background: var(--accent-amber); }
+    }
+
+    @media (max-width: 640px) { min-height: 44px; }
 }
 
-.guide-step {
-    padding: 14px 16px;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-width: 0;
+.guide {
+    color: var(--text-primary);
+    font-size: 14px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
 
-    @media (max-width: 480px) {
-        padding: 12px;
+    .modal__title { padding-right: 40px; margin-bottom: 6px; }
+    p { margin: 0 0 16px; color: var(--text-secondary); }
+
+    details {
+        margin-bottom: 10px;
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-md);
+        background: var(--bg-inset);
+
+        &[open] { border-color: color-mix(in srgb, var(--accent-lime) 40%, transparent); }
+        &[open] summary::after { content: '−'; }
     }
 
-    &--wide {
-        grid-column: 1 / -1;
-        border-color: rgba(204, 255, 0, 0.3);
-        background: rgba(204, 255, 0, 0.04);
-    }
-
-    &__head {
+    summary {
         display: flex;
         align-items: center;
-        gap: 9px;
-    }
-
-    &__num {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-width: 24px;
-        height: 24px;
-        padding: 0 6px;
-        border-radius: 6px;
-        background: #ccff00;
-        color: #07080b;
-        font-size: 12px;
-        font-weight: 800;
-        flex-shrink: 0;
-    }
-
-    &__title {
-        font-size: 15px;
+        gap: 10px;
+        padding: 12px;
+        cursor: pointer;
         font-weight: 700;
-        color: #fff;
+        line-height: 1.35;
+        list-style: none;
+        &::-webkit-details-marker { display: none; }
+        &::after { content: '+'; margin-left: auto; font-size: 18px; color: var(--accent-lime); }
+        span {
+            flex: 0 0 24px;
+            line-height: 24px;
+            text-align: center;
+            background: var(--accent-lime);
+            color: var(--bg-page);
+            border-radius: var(--radius-sm);
+        }
     }
 
-    &__list {
-        margin: 0;
-        padding-left: 18px;
-        font-size: 13px;
-        line-height: 1.5;
-        color: #c8ccd8;
+    ul { margin: 0; padding: 0 16px 14px 36px; }
+    li { color: color-mix(in srgb, var(--text-primary) 76%, var(--bg-card)); }
+    li + li { margin-top: 9px; }
+    li::marker, code, kbd { color: var(--accent-cyan); }
+    b { color: var(--text-primary); }
+    .btn-hud { margin-top: 6px; }
 
-        li {
-            margin-bottom: 5px;
-
-            &:last-child {
-                margin-bottom: 0;
-            }
-        }
-
-        strong {
-            color: #fff;
-        }
-
-        kbd {
-            padding: 1px 6px;
-            font-size: 11px;
-            font-weight: 700;
-            color: #ccff00;
-            background: #12141c;
-            border: 1px solid rgba(204, 255, 0, 0.4);
-            border-radius: 4px;
-        }
+    @media (max-width: 480px) {
+        summary { padding: 10px 8px; gap: 8px; }
+        ul { padding-inline: 26px 10px; }
+        .btn-hud { width: 100%; }
     }
 }
 

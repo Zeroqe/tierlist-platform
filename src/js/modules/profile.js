@@ -2,7 +2,7 @@ import { showFriends, showRelationship } from './friends.js';
 import { supabase } from '../supabase.js';
 import { t } from '../i18n.js';
 import { appEl, state } from './store.js';
-import { escapeHtml, tr, getListVisibility, getListItemsCount } from './shared.js';
+import { escapeHtml, supportLink, tr, getListVisibility, getListItemsCount } from './shared.js';
 import { openModal, closeModal } from './modal.js';
 import { syncCurrentUserProfile, renderHeader } from './auth.js';
 import { openCreateTierlistModal } from './list-settings.js';
@@ -163,6 +163,7 @@ export async function renderUserProfileView(usernameOrSelf) {
             ? `<div class="section-head__actions">
                  <button type="button" class="btn-hud" id="editProfileBtn">✎ ${tr('Edit Profile', 'Редактировать профиль')}</button>
                  <button type="button" class="btn-hud" id="createFromProfileBtn">${t('createBtn')}</button>
+                 ${supportLink()}
                </div>`
             : state.currentUser ? '<div class="friend-actions" id="relationship"></div>' : ''
         }

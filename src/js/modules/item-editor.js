@@ -331,6 +331,7 @@ export function openItemEditorModal(existingItem = null) {
   });
 
   formEl?.elements.image_url?.addEventListener('input', (e) => {
+    if (/#contain$/i.test(e.target.value.trim())) formEl.elements.image_fit.value = 'contain';
     updateEditorPreview(getCleanImageUrl(e.target.value));
   });
 

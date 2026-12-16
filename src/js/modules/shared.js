@@ -14,6 +14,12 @@ export function tr(enText, ruText) {
   return getLang() === 'ru' ? ruText : enText;
 }
 
+export function supportLink() {
+  return `<a class="support-link" href="https://ko-fi.com/zeroqe" target="_blank" rel="noopener noreferrer">
+    ☕ ${tr('Support the project', 'Поддержать проект')}
+  </a>`;
+}
+
 export function isTouchDevice() {
   return window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 768;
 }
