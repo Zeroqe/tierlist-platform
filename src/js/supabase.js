@@ -37,20 +37,38 @@ export async function signOut() {
   if (error) throw error;
 }
 
-export async function fetchPublicTierlists() {
-  const { data, error } = await supabase
-    .from('tierlists')
-    .select(`
-      id, title, category, is_public, created_at, user_id,
-      profiles:user_id ( username, display_name ),
-      tier_items ( image_url, tier, position ),
-      tierlist_votes ( vote )
-    `)
+// Only request image URLs after choosing the four covers. Pasted images
+// can be large data URLs even when the rest of the item is tiny.
+export async function fetchPublicTierlists({ category, offset, limit, ids, indexOnly = false, signal }) {
+  const fields = `
+    id, title, category,
+    profiles:user_id (username, display_name),
+    tier_items (count),
+    likes:tierlist_votes (count)
+  `;
+  let query = supabase.from('tierlists')
+    .select(indexOnly ? fields : fields + ', candidates:tier_items(id, tier, position)')
     .eq('is_public', true)
-    .order('created_at', { ascending: false });
+    .or('visibility.eq.public,visibility.is.null')
+    .eq('likes.vote', 1)
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false });
 
+  if (category !== 'ALL') query = query.eq('category', category);
+  if (ids) query = query.in('id', ids);
+  if (!indexOnly) query = query.not('candidates.image_url', 'is', null).neq('candidates.image_url', '');
+
+  const { data, error } = await query.range(offset, offset + limit - 1).abortSignal(signal);
   if (error) throw error;
   return data || [];
+}
+
+export async function fetchPreviewImages(ids, signal) {
+  if (!ids.length) return new Map();
+  const { data, error } = await supabase.from('tier_items')
+    .select('id, image_url').in('id', ids).abortSignal(signal);
+  if (error) throw error;
+  return new Map(data.map(({ id, image_url }) => [id, image_url]));
 }
 
 export async function fetchLikedTierlists(userId) {

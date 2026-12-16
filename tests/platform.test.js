@@ -1,0 +1,150 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+
+// Supply Vite's public configuration locally. All requests stay in this process.
+registerHooks({
+  load(url, context, next) {
+    const result = next(url, context);
+    if (!url.endsWith('/src/js/supabase.js') && !url.endsWith('/src/js/mediaSearch.js')) return result;
+    return { ...result, source: `import.meta.env = {
+      VITE_SUPABASE_URL: 'https://test.invalid', VITE_SUPABASE_ANON_KEY: 'test'
+    };\n${result.source}` };
+  }
+});
+
+const app = { querySelectorAll: () => [], querySelector: () => null };
+const toast = { classList: { remove() {} } };
+globalThis.document = {
+  getElementById: id => ({ app, saveStatusToast: toast })[id],
+};
+Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => null } });
+const requests = [];
+globalThis.fetch = async (input, options) => {
+  const { pathname, searchParams: params } = new URL(input);
+  requests.push({ pathname, params, method: options.method });
+  if (options.method === 'PATCH') return new Response(null, { status: 204 });
+  const ids = params.get('id')?.slice(4, -1).split(',').map(Number);
+  if (pathname.endsWith('/tier_items')) {
+    return Response.json(ids.map(id => ({ id, image_url: 'cover-' + id + '#contain' })));
+  }
+  const offset = Number(params.get('offset'));
+  const rows = Array.from({ length: 14 }, (_, id) => ({
+    id, title: 'Title ' + id, profiles: { username: 'Author' + id },
+    likes: [{ count: id }], tier_items: [{ count: 20 - id }],
+    candidates: ['D', 'A', 'S', 'A', 'B'].map((tier, i) => ({ id: id * 5 + i, tier, position: i }))
+  }));
+  return Response.json(rows.filter(row => !ids || ids.includes(row.id))
+    .slice(offset, offset + Number(params.get('limit'))));
+};
+
+const { createFeedLoader } = await import('../src/js/modules/feed-data.js');
+const { buildTierlistCardsHtml } = await import('../src/js/modules/cards.js');
+const { state } = await import('../src/js/modules/store.js');
+const { renderListBoard } = await import('../src/js/modules/board.js');
+const { bindDragAndDrop } = await import('../src/js/modules/drag-and-drop.js');
+const filters = { category: 'ALL', sort: 'newest', search: '' };
+const { signal } = new AbortController();
+
+test('newest feed loads only four covers per card and numbers subsequent pages', async () => {
+  const load = createFeedLoader();
+  const first = await load(filters, 0, signal);
+  assert.equal(first.rows.length, 12);
+  assert.equal(first.hasMore, true);
+  assert.equal(requests[0].params.get('limit'), '13');
+  assert.equal(requests[0].params.get('likes.vote'), 'eq.1');
+  assert.doesNotMatch(requests[0].params.get('select'), /image_url|\*/);
+  assert.equal(requests[1].params.get('id').split(',').length, 48);
+  assert.deepEqual(first.rows[0].previews.map(item => item.image_url),
+    [2, 1, 3, 4].map(id => 'cover-' + id + '#contain'));
+  const last = await load(filters, 12, signal);
+  assert.equal(last.hasMore, false);
+  assert.equal(last.rows.length, 2);
+  const html = buildTierlistCardsHtml(last.rows, 12);
+  assert.match(html, /#13/);
+  assert.match(html, /♥ 12/);
+  assert.match(html, /loading="lazy"/);
+  assert.doesNotMatch(html, /#contain/);
+});
+
+test('feed search and sorting include results beyond the first page', async () => {
+  const load = createFeedLoader();
+  const first = async overrides => (await load({ ...filters, ...overrides }, 0, signal)).rows[0].id;
+  assert.equal(await first({ sort: 'top' }), 13);
+  assert.equal(await first({ sort: 'items' }), 0);
+  assert.equal(await first({ search: 'AUTHOR12' }), 12);
+  assert.equal(await first({ search: 'Title 13' }), 13);
+});
+
+test('board retains contain fitting and lazy images', () => {
+  globalThis.window = { matchMedia: () => ({ matches: false }), innerWidth: 1024 };
+  state.activeListState = {
+    list: { id: 'list', title: 'Example' }, selectedGenre: 'ALL', votes: [],
+    items: [{ id: 'item', title: 'Poster', image_url: 'poster.jpg#contain', tier: 'S', position: 1 }]
+  };
+  renderListBoard();
+  assert.match(app.innerHTML, /tier-item is-landscape/);
+  assert.match(app.innerHTML, /data-orig="poster.jpg"/);
+  assert.match(app.innerHTML, /loading="lazy"/);
+  assert.doesNotMatch(app.innerHTML, /--bg-url/);
+});
+
+test('mouse and touch flush the final move, save only changes and retain undo', async t => {
+  const events = {};
+  const classList = { add() {}, remove() {} };
+  const card = {
+    classList, isConnected: true, dataset: { itemId: '1' }, nextElementSibling: null,
+    addEventListener(name, fn) { events[name] = fn; }
+  };
+  let inserts = 0;
+  const zones = ['S', 'A', 'B'].map(tierDropzone => ({
+    dataset: { tierDropzone },
+    querySelector: () => null,
+    querySelectorAll(selector) {
+      if (selector !== '.tier-item') return [];
+      if (tierDropzone === 'B') return [{ dataset: { itemId: '2' } }];
+      return card.parentElement === this ? [card] : [];
+    },
+    insertBefore(el) { inserts++; el.parentElement = this; }
+  }));
+  card.parentElement = zones[0];
+  const target = {
+    classList, querySelector: () => zones[1],
+    addEventListener(name, fn) { events[name] = fn; }
+  };
+  app.querySelectorAll = selector => ({
+    '.tier-item': [card], '.tier-row, .unranked-pool': [target], '[data-tier-dropzone]': zones
+  })[selector] || [];
+  state.activeListState = { items: [
+    { id: 1, tier: 'S', position: 1 }, { id: 2, tier: 'B', position: 1 }
+  ] };
+  const frames = [];
+  globalThis.requestAnimationFrame = fn => frames.push(fn);
+  globalThis.cancelAnimationFrame = () => frames.pop();
+  document.elementFromPoint = () => ({ closest: () => target });
+  let blocked = false;
+  bindDragAndDrop(() => { blocked = true; });
+  const event = { preventDefault() {}, clientX: 20, clientY: 40 };
+  events.dragstart({});
+  frames.shift()();
+  events.dragover(event);
+  events.dragover(event);
+  assert.equal(frames.length, 1);
+  await events.dragend();
+  assert.equal(inserts, 1);
+  assert.equal(state.lastMoveSnapshot[0].tier, 'S');
+  assert.equal(state.activeListState.items[0].tier, 'A');
+  assert.equal(requests.filter(r => r.method === 'PATCH').length, 1);
+
+  target.querySelector = () => zones[0];
+  t.mock.method(globalThis, 'setTimeout', (callback, ms) => {
+    if (ms === 220) callback();
+  });
+  events.touchstart({ touches: [event] });
+  events.touchmove({ touches: [event], preventDefault() {} });
+  await events.touchend();
+  assert.equal(blocked, true);
+  assert.equal(state.lastMoveSnapshot[0].tier, 'A');
+  assert.equal(state.activeListState.items[0].tier, 'S');
+  assert.equal(requests.filter(r => r.method === 'PATCH').length, 2);
+});
