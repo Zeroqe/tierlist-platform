@@ -78,18 +78,24 @@ test('feed search and sorting include results beyond the first page', async () =
   assert.equal(await first({ search: 'Title 13' }), 13);
 });
 
-test('friends feed uses the RPC only for IDs and loads Community previews', async () => {
+test('friends feed projects RPC sort and filter columns and loads Community previews', async () => {
   const community = requests.length;
-  await createFeedLoader()(filters, 12, signal);
+  const games = { ...filters, category: 'Games' };
+  await createFeedLoader()(games, 12, signal);
   const start = requests.length;
-  const page = await createFeedLoader(true)(filters, 12, signal);
+  const page = await createFeedLoader(true)(games, 12, signal);
   assert.match(requests[start].pathname, /rpc\/friends_feed$/);
   assert.equal(requests[start].params.has('is_public'), false);
-  assert.equal(requests[start].params.get('select'), 'id');
+  const rpc = requests[start].params;
+  assert.equal(rpc.get('select'), 'id,created_at,category');
+  assert.equal(rpc.get('category'), 'eq.Games');
+  assert.equal(rpc.get('order'), requests[community].params.get('order'));
+  assert.equal(rpc.get('order'), 'created_at.desc,id.desc');
   assert.equal(requests[start].params.has('candidates.image_url'), false);
   const lists = requests[start + 1];
   assert.ok(lists.pathname.endsWith('/tierlists'));
   assert.equal(lists.params.get('select'), requests[community].params.get('select'));
+  assert.equal(lists.params.get('order'), requests[community].params.get('order'));
   assert.equal(lists.params.get('visibility'), 'in.(public,friends)');
   assert.equal(lists.params.get('id'), 'in.(12,13)');
   assert.equal(lists.params.get('offset'), '0');

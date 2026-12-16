@@ -114,12 +114,14 @@ export const cancelFriendRequest = id => deleteRelationship(id, 'requester_id');
 export const removeFriend = id => deleteRelationship(id);
 
 export async function fetchFriendsTierlists(options = {}) {
-  // Keep embedded filters off the RPC result. Only tierlists expands tier_items.
+  // PostgREST needs the sort and filter columns in the RPC projection.
+  // Both feeds load the actual cards and related items through fetchFeedRows.
   const { signal, indexOnly } = options;
-  const ids = await resultOf(feedPage(supabase.rpc('friends_feed').select('id'), options));
-  if (!ids?.length) return [];
+  const query = supabase.rpc('friends_feed').select('id, created_at, category');
+  const page = await resultOf(feedPage(query, options));
+  if (!page?.length) return [];
   return fetchFeedRows({
-    ids: ids.map(row => row.id), offset: 0, limit: ids.length, indexOnly, signal
+    ids: page.map(row => row.id), offset: 0, limit: page.length, indexOnly, signal
   });
 }
 
