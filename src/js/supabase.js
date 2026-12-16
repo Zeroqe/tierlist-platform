@@ -113,36 +113,47 @@ export const declineFriendRequest = id => deleteRelationship(id, 'addressee_id')
 export const cancelFriendRequest = id => deleteRelationship(id, 'requester_id');
 export const removeFriend = id => deleteRelationship(id);
 
-export function fetchFriendsTierlists(options = {}) {
-  return fetchFeedRows(supabase.rpc('friends_feed'), options);
+export async function fetchFriendsTierlists(options = {}) {
+  // Keep embedded filters off the RPC result. Only tierlists expands tier_items.
+  const { signal, indexOnly } = options;
+  const ids = await resultOf(feedPage(supabase.rpc('friends_feed').select('id'), options));
+  if (!ids?.length) return [];
+  return fetchFeedRows({
+    ids: ids.map(row => row.id), offset: 0, limit: ids.length, indexOnly, signal
+  });
 }
 
 export function fetchPublicTierlists(options) {
-  const source = supabase.from('tierlists');
-  return fetchFeedRows(source, options, true);
+  return fetchFeedRows(options, true);
+}
+
+function feedPage(query, { category = 'ALL', offset = 0, limit = 12, ids, signal }) {
+  if (category !== 'ALL') query = query.eq('category', category);
+  if (ids) query = query.in('id', ids);
+  return query.order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .range(offset, offset + limit - 1).abortSignal(signal);
 }
 
 // Only request image URLs after choosing the four covers. Pasted images
 // can be large data URLs even when the rest of the item is tiny.
-async function fetchFeedRows(source, { category = 'ALL', offset = 0, limit = 12, ids, indexOnly = false, signal }, publicOnly = false) {
+async function fetchFeedRows(options, publicOnly = false) {
+  const { indexOnly } = options;
   const fields = `
     id, title, category, visibility, created_at, user_id,
     profiles:user_id (username, display_name),
     tier_items (count),
     likes:tierlist_votes (count)
   `;
-  let query = source
+  let query = supabase.from('tierlists')
     .select(indexOnly ? fields : fields + ', candidates:tier_items(id, tier, position)')
-    .eq('likes.vote', 1)
-    .order('created_at', { ascending: false })
-    .order('id', { ascending: false });
+    .eq('likes.vote', 1);
 
   if (publicOnly) query = query.eq('is_public', true).or('visibility.eq.public,visibility.is.null');
-  if (category !== 'ALL') query = query.eq('category', category);
-  if (ids) query = query.in('id', ids);
+  else query = query.in('visibility', ['public', 'friends']);
   if (!indexOnly) query = query.not('candidates.image_url', 'is', null).neq('candidates.image_url', '');
 
-  const { data, error } = await query.range(offset, offset + limit - 1).abortSignal(signal);
+  const { data, error } = await feedPage(query, options);
   if (error) throw error;
   return data || [];
 }

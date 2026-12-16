@@ -20,9 +20,11 @@ globalThis.document = {
 };
 Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => null } });
 const requests = [];
+let emptyFriends = false;
 globalThis.fetch = async (input, options) => {
   const { pathname, searchParams: params } = new URL(input);
   requests.push({ pathname, params, method: options.method });
+  if (pathname.endsWith('/rpc/friends_feed') && emptyFriends) return Response.json([]);
   if (options.method === 'PATCH') return new Response(null, { status: 204 });
   const ids = params.get('id')?.slice(4, -1).split(',').map(Number);
   if (pathname.endsWith('/tier_items')) {
@@ -76,15 +78,38 @@ test('feed search and sorting include results beyond the first page', async () =
   assert.equal(await first({ search: 'Title 13' }), 13);
 });
 
-test('friends feed uses the RPC and keeps non-public previews', async () => {
+test('friends feed uses the RPC only for IDs and loads Community previews', async () => {
+  const community = requests.length;
+  await createFeedLoader()(filters, 12, signal);
   const start = requests.length;
   const page = await createFeedLoader(true)(filters, 12, signal);
   assert.match(requests[start].pathname, /rpc\/friends_feed$/);
   assert.equal(requests[start].params.has('is_public'), false);
+  assert.equal(requests[start].params.get('select'), 'id');
+  assert.equal(requests[start].params.has('candidates.image_url'), false);
+  const lists = requests[start + 1];
+  assert.ok(lists.pathname.endsWith('/tierlists'));
+  assert.equal(lists.params.get('select'), requests[community].params.get('select'));
+  assert.equal(lists.params.get('visibility'), 'in.(public,friends)');
+  assert.equal(lists.params.get('id'), 'in.(12,13)');
+  assert.equal(lists.params.get('offset'), '0');
+  assert.ok(requests[start + 2].pathname.endsWith('/tier_items'));
+  assert.deepEqual(page.rows[0].previews.map(item => item.image_url),
+    [62, 61, 63, 64].map(id => 'cover-' + id + '#contain'));
   assert.equal(page.rows.length, 2);
   assert.equal(page.hasMore, false);
   const html = buildTierlistCardsHtml([{ ...page.rows[0], visibility: 'friends' }]);
   assert.match(html, /Friends only/);
+});
+
+test('empty friends feed skips lists and covers', async t => {
+  emptyFriends = true;
+  t.after(() => { emptyFriends = false; });
+  const start = requests.length;
+  const { fetchFriendsTierlists } = await import('../src/js/supabase.js');
+  assert.deepEqual(await fetchFriendsTierlists(), []);
+  assert.deepEqual(await createFeedLoader(true)(filters, 0, signal), { rows: [], hasMore: false });
+  assert.equal(requests.length - start, 2);
 });
 
 test('taste match averages duplicate ratings and skips unranked items', async () => {

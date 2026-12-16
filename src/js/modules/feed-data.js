@@ -15,7 +15,8 @@ function pickCovers(candidates) {
 // index. The default chronological feed skips this scan entirely.
 async function loadIndex(category, signal, fetchRows) {
   const rows = [];
-  const limit = 250;
+  // Friend pages pass UUIDs to the same tierlists query as Community.
+  const limit = fetchRows === fetchFriendsTierlists ? 100 : 250;
   while (true) {
     const batch = await fetchRows({
       category, offset: rows.length, limit, indexOnly: true, signal
@@ -61,6 +62,7 @@ export function createFeedLoader(friendsOnly = false) {
       rows = rows.slice(0, PAGE_SIZE);
     }
 
+    if (!rows.length) return { rows: [], hasMore: false };
     const covers = rows.map(row => pickCovers(row.candidates));
     const images = await fetchPreviewImages(covers.flat().map(item => item.id), signal);
     rows.forEach((row, i) => {
