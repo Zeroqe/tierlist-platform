@@ -19,7 +19,7 @@ export function isTouchDevice() {
 }
 
 export function getListVisibility(list) {
-  if (list?.visibility === 'public' || list?.visibility === 'unlisted' || list?.visibility === 'private') {
+  if (list?.visibility === 'friends' || list?.visibility === 'public' || list?.visibility === 'unlisted' || list?.visibility === 'private') {
     return list.visibility;
   }
   return list?.is_public === false ? 'unlisted' : 'public';
@@ -27,6 +27,9 @@ export function getListVisibility(list) {
 
 export function getVisibilityBadgeHtml(visibility, extraStyle = '') {
   const styleAttr = extraStyle ? `style="${extraStyle}"` : '';
+  if (visibility === 'friends') {
+    return `<span class="hud-card__badge-unlisted" ${styleAttr}>👥 ${tr('Friends only', 'Только для друзей')}</span>`;
+  }
   if (visibility === 'private') {
     return `<span class="hud-card__badge-private" ${styleAttr}>🔒 ${tr('Private', 'Закрытый')}</span>`;
   }

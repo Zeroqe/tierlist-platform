@@ -1,3 +1,4 @@
+import { showFriends, showRelationship } from './friends.js';
 import { supabase } from '../supabase.js';
 import { t } from '../i18n.js';
 import { appEl, state } from './store.js';
@@ -95,7 +96,7 @@ export async function renderUserProfileView(usernameOrSelf) {
       .order('created_at', { ascending: false });
 
     if (!isOwnProfile) {
-      listsQuery = listsQuery.eq('is_public', true);
+      listsQuery = listsQuery.or('visibility.eq.friends,is_public.eq.true');
     }
 
     const [ownRes, votesRes] = await Promise.all([
@@ -111,7 +112,7 @@ export async function renderUserProfileView(usernameOrSelf) {
 
     const lists = isOwnProfile
       ? ownRes.data || []
-      : (ownRes.data || []).filter((l) => getListVisibility(l) === 'public');
+      : (ownRes.data || []).filter((l) => ['friends','public'].includes(getListVisibility(l)));
 
     let likedLists = [];
     const likedIds = [...new Set((votesRes.data || []).map((v) => v.tierlist_id).filter(Boolean))];
@@ -143,7 +144,7 @@ export async function renderUserProfileView(usernameOrSelf) {
       0
     );
 
-    let activeTab = 'OWN'; // OWN | LIKED
+    let activeTab = 'OWN';
 
     appEl.innerHTML = `
       <div class="section-head">
@@ -152,7 +153,7 @@ export async function renderUserProfileView(usernameOrSelf) {
           <div>
             <h1 class="section-head__title">${escapeHtml(profile.display_name || profile.username)}</h1>
             <span class="section-head__tag">
-              @${escapeHtml(profile.username)} • ${lists.length} ${tr('lists', 'списков')} • ${totalItems} ${t('itemsCount')} • ♥ ${totalLikes}
+              @${escapeHtml(profile.username)} <span class="taste-match" id="tasteMatch"></span> • ${lists.length} ${tr('lists', 'списков')} • ${totalItems} ${t('itemsCount')} • ♥ ${totalLikes}
             </span>
             ${profile.bio ? `<p style="margin:6px 0 0; font-size:14px; color:#a1a1aa; max-width:600px;">${escapeHtml(profile.bio)}</p>` : ''}
           </div>
@@ -163,7 +164,7 @@ export async function renderUserProfileView(usernameOrSelf) {
                  <button type="button" class="btn-hud" id="editProfileBtn">✎ ${tr('Edit Profile', 'Редактировать профиль')}</button>
                  <button type="button" class="btn-hud" id="createFromProfileBtn">${t('createBtn')}</button>
                </div>`
-            : ''
+            : state.currentUser ? '<div class="friend-actions" id="relationship"></div>' : ''
         }
       </div>
 
@@ -174,10 +175,17 @@ export async function renderUserProfileView(usernameOrSelf) {
         <button type="button" class="genre-chip" data-profile-tab="LIKED">
           ♥ ${tr('Liked', 'Понравившиеся')} (${likedLists.length})
         </button>
+        ${isOwnProfile ? `<button class="genre-chip" data-profile-tab="FRIENDS">👥 ${tr('Friends', 'Друзья')} (…)</button>` : ''}
       </div>
-
+      <div id="friendPanel" class="friend-panel" hidden></div>
       <div id="profileListsGrid"></div>
     `;
+
+    const panel = document.getElementById('friendPanel');
+    const relationship = document.getElementById('relationship');
+    if (relationship) showRelationship(relationship, document.getElementById('tasteMatch'), profile,
+      () => renderUserProfileView(usernameOrSelf));
+    if (isOwnProfile) showFriends(panel, appEl.querySelector('[data-profile-tab="FRIENDS"]'));
 
     document.getElementById('editProfileBtn')?.addEventListener('click', () => openEditProfileModal(profile));
     document.getElementById('createFromProfileBtn')?.addEventListener('click', openCreateTierlistModal);
@@ -185,6 +193,13 @@ export async function renderUserProfileView(usernameOrSelf) {
     const renderProfileGrid = () => {
       const gridEl = document.getElementById('profileListsGrid');
       if (!gridEl) return;
+      panel.hidden = activeTab !== 'FRIENDS';
+      gridEl.hidden = !panel.hidden;
+      if (!panel.hidden) {
+        gridEl.className = '';
+        gridEl.replaceChildren();
+        return;
+      }
       const targetLists = activeTab === 'LIKED' ? likedLists : lists;
 
       if (!targetLists.length) {

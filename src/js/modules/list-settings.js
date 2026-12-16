@@ -36,6 +36,7 @@ export function openCreateTierlistModal() {
         <select name="visibility" style="${inputStyle}">
           <option value="public">🌐 ${tr('Public (visible to everyone in feed & profile)', 'Открытый (виден всем в общей ленте и профиле)')}</option>
           <option value="unlisted">🔗 ${tr('Link only (hidden from feed, anyone with link can open)', 'Только по ссылке (скрыт из ленты, доступен по прямой ссылке)')}</option>
+          <option value="friends">👥 ${tr('Friends only', 'Только для друзей')}</option>
           <option value="private">🔒 ${tr('Private (visible only to you)', 'Закрытый (виден только тебе)')}</option>
         </select>
       </label>
@@ -55,14 +56,9 @@ export function openCreateTierlistModal() {
       const created = await createTierlist({
         userId: state.currentUser.id,
         title: String(fd.get('title')),
-        category: String(fd.get('category'))
+        category: String(fd.get('category')),
+        visibility: String(fd.get('visibility') || 'public')
       });
-
-      const visibility = String(fd.get('visibility') || 'public');
-      await supabase
-        .from('tierlists')
-        .update({ visibility, is_public: visibility === 'public', allow_comments: false })
-        .eq('id', created.id);
 
       closeModal();
       window.location.hash = `#/list/${created.id}`;
@@ -106,6 +102,7 @@ export function openListSettingsModal() {
           <select name="visibility" style="${inputStyle}">
             <option value="public" ${currentVisibility === 'public' ? 'selected' : ''}>🌐 ${tr('Public (visible in feed & profile)', 'Открытый (виден всем в ленте и профиле)')}</option>
             <option value="unlisted" ${currentVisibility === 'unlisted' ? 'selected' : ''}>🔗 ${tr('Link only (hidden from feed, open by link)', 'Только по ссылке (скрыт из ленты, доступен по ссылке)')}</option>
+            <option value="friends" ${currentVisibility === 'friends' ? 'selected' : ''}>👥 ${tr('Friends only', 'Только для друзей')}</option>
             <option value="private" ${currentVisibility === 'private' ? 'selected' : ''}>🔒 ${tr('Private (only you can view)', 'Закрытый (виден только тебе)')}</option>
           </select>
         </label>

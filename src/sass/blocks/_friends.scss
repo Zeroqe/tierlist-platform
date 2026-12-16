@@ -1,0 +1,63 @@
+.friend-actions, .friend-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+
+    .genre-chip {
+        max-width: 100%;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        &:disabled { opacity: .6; }
+    }
+
+    [data-action="accept"], [data-action="send"] {
+        color: var(--accent-lime);
+        border-color: currentColor;
+    }
+}
+
+.feed-switch { margin-bottom: 16px; }
+.filter-bar__genres:has([data-profile-tab="FRIENDS"]) {
+    flex-wrap: wrap;
+    overflow: visible;
+}
+.taste-match { color: #67e8f9; }
+.section-head__left:has(.taste-match) {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+.friend-panel {
+    .feed-search { min-width: 0; }
+    section, [data-results]:not(:empty) {
+        margin-top: 16px;
+        padding: 16px;
+        background: var(--bg-card);
+        border: 1px solid var(--border-subtle);
+        border-radius: var(--radius-md);
+    }
+    h3 { margin: 0 0 8px; font-size: 16px; }
+}
+
+.friend-row {
+    justify-content: space-between;
+    padding: 10px 0;
+    & + & { border-top: 1px solid var(--border-subtle); }
+    a { color: var(--accent-lime); overflow-wrap: anywhere; }
+}
+
+.friend-picker:not(:empty) {
+    margin: 12px 0;
+    h4 { margin: 0 0 8px; font-size: 14px; }
+    .friend-actions { max-height: 160px; overflow-y: auto; }
+    .friend-actions + .friend-actions:not(:empty) { margin-top: 10px; }
+}
+
+@media (max-width: 640px) {
+    .friend-actions .genre-chip, .friend-row a { min-height: 40px; }
+    .friend-row a { display: flex; align-items: center; }
+    .friend-panel section { padding: 12px; }
+}

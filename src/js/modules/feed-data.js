@@ -1,4 +1,4 @@
-import { fetchPublicTierlists, fetchPreviewImages } from '../supabase.js';
+import { fetchFriendsTierlists, fetchPublicTierlists, fetchPreviewImages } from '../supabase.js';
 import { DEFAULT_TIERS } from './store.js';
 
 export const PAGE_SIZE = 12;
@@ -13,11 +13,11 @@ function pickCovers(candidates) {
 
 // Global substring search and sorting by related counts need a lightweight
 // index. The default chronological feed skips this scan entirely.
-async function loadIndex(category, signal) {
+async function loadIndex(category, signal, fetchRows) {
   const rows = [];
   const limit = 250;
   while (true) {
-    const batch = await fetchPublicTierlists({
+    const batch = await fetchRows({
       category, offset: rows.length, limit, indexOnly: true, signal
     });
     rows.push(...batch);
@@ -38,24 +38,25 @@ export function filterIndex(rows, search, sort) {
   return matches;
 }
 
-export function createFeedLoader() {
+export function createFeedLoader(friendsOnly = false) {
+  const fetchRows = friendsOnly ? fetchFriendsTierlists : fetchPublicTierlists;
   const indexes = new Map();
   return async ({ category, search, sort }, offset, signal) => {
     let rows, hasMore;
     if (search.trim() || sort !== 'newest') {
       if (!indexes.has(category)) {
-        const index = await loadIndex(category, signal);
+        const index = await loadIndex(category, signal, fetchRows);
         signal.throwIfAborted();
         indexes.set(category, index);
       }
       const matches = filterIndex(indexes.get(category), search, sort);
       const ids = matches.slice(offset, offset + PAGE_SIZE).map(row => row.id);
       if (!ids.length) return { rows: [], hasMore: false };
-      rows = await fetchPublicTierlists({ category, ids, offset: 0, limit: PAGE_SIZE, signal });
+      rows = await fetchRows({ category, ids, offset: 0, limit: PAGE_SIZE, signal });
       rows.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
       hasMore = matches.length > offset + PAGE_SIZE;
     } else {
-      rows = await fetchPublicTierlists({ category, offset, limit: PAGE_SIZE + 1, signal });
+      rows = await fetchRows({ category, offset, limit: PAGE_SIZE + 1, signal });
       hasMore = rows.length > PAGE_SIZE;
       rows = rows.slice(0, PAGE_SIZE);
     }

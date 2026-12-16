@@ -76,6 +76,25 @@ test('feed search and sorting include results beyond the first page', async () =
   assert.equal(await first({ search: 'Title 13' }), 13);
 });
 
+test('friends feed uses the RPC and keeps non-public previews', async () => {
+  const start = requests.length;
+  const page = await createFeedLoader(true)(filters, 12, signal);
+  assert.match(requests[start].pathname, /rpc\/friends_feed$/);
+  assert.equal(requests[start].params.has('is_public'), false);
+  assert.equal(page.rows.length, 2);
+  assert.equal(page.hasMore, false);
+  const html = buildTierlistCardsHtml([{ ...page.rows[0], visibility: 'friends' }]);
+  assert.match(html, /Friends only/);
+});
+
+test('taste match averages duplicate ratings and skips unranked items', async () => {
+  const { tasteMatch } = await import('../src/js/modules/friends.js');
+  const list = (user_id, title, tier) => ({ user_id, tier_items: [{ title, tier }] });
+  const mine = [list('me', 'Game', 'S'), list('me', ' GAME ', 'D')];
+  assert.equal(tasteMatch([...mine, list('friend', 'game', 'A')], 'me'), 75);
+  assert.equal(tasteMatch([...mine, list('friend', 'game', 'UNRANKED')], 'me'), null);
+});
+
 test('board retains contain fitting and lazy images', () => {
   globalThis.window = { matchMedia: () => ({ matches: false }), innerWidth: 1024 };
   state.activeListState = {

@@ -1,6 +1,6 @@
 import { createFeedLoader, PAGE_SIZE } from './feed-data.js';
 import { t } from '../i18n.js';
-import { CATEGORIES, appEl, feedState } from './store.js';
+import { CATEGORIES, appEl, state, feedState } from './store.js';
 import { escapeHtml, tr, formatCategory } from './shared.js';
 import { openHowToUseModal } from './guide.js';
 import { openCreateTierlistModal } from './list-settings.js';
@@ -50,6 +50,10 @@ export function renderFeedView() {
 
     ${onboardingHtml}
 
+    ${state.currentUser ? `<div class="friend-actions feed-switch">
+      <button class="genre-chip is-active" data-stream="public" aria-pressed="true">${tr('Community', 'Общая лента')}</button>
+      <button class="genre-chip" data-stream="friends" aria-pressed="false">👥 ${tr('Friends feed', 'Лента друзей')}</button>
+    </div>` : ''}
     <div class="filter-bar" style="margin-bottom:20px;">
       <div class="filter-bar__genres" id="feedCategoryTabs">
         ${CATEGORIES.map((cat) => {
@@ -92,7 +96,18 @@ export function renderFeedView() {
   const grid = document.getElementById('feedBody');
   const status = document.getElementById('feedStatus');
   const more = document.getElementById('feedMore');
-  const loadPage = createFeedLoader();
+  let loadPage = createFeedLoader();
+  let friendsOnly = false;
+  const streams = appEl.querySelectorAll('[data-stream]');
+  streams.forEach(btn => btn.addEventListener('click', () => {
+    friendsOnly = btn.dataset.stream === 'friends';
+    streams.forEach(el => {
+      el.classList.toggle('is-active', el === btn);
+      el.setAttribute('aria-pressed', String(el === btn));
+    });
+    loadPage = createFeedLoader(friendsOnly);
+    reset();
+  }));
   let offset = 0;
   let controller;
   let timer;
@@ -109,7 +124,7 @@ export function renderFeedView() {
       if (!rows.length && !offset) {
         const message = feedState.search.trim() || feedState.category !== 'ALL'
           ? tr('No tier lists match your filters.', 'По вашему запросу ничего не найдено.')
-          : t('emptyFeed');
+          : friendsOnly ? tr('No posts from friends yet.', 'У друзей пока нет публикаций.') : t('emptyFeed');
         status.innerHTML = `<div class="state-box">${escapeHtml(message)}</div>`;
         return;
       }

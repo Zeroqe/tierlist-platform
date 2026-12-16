@@ -1,3 +1,4 @@
+import { mountFriendPicker } from './friends.js';
 import { supabase, createTierlist, extractTierlistId, fetchTierlistForCompare } from '../supabase.js';
 import { t } from '../i18n.js';
 import { DEFAULT_TIERS, state } from './store.js';
@@ -391,6 +392,7 @@ export function openMergeTierlistsModal(initialListId = null) {
   renderRecents();
   recomputeMergedBoard();
 
+  mountFriendPicker(inputEl, addListByRawInput);
   addBtn?.addEventListener('click', () => addListByRawInput(inputEl?.value || ''));
   inputEl?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -832,6 +834,10 @@ export function openCompareModal(initialTargetId = null) {
     }
   });
 
+  mountFriendPicker(inputEl, id => {
+    inputEl.value = getCleanListUrl(id);
+    runComparison(id);
+  });
   if (initialTargetId) {
     runComparison(initialTargetId);
   } else if (!isTouchDevice()) {

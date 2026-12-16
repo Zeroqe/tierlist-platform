@@ -37,23 +37,107 @@ export async function signOut() {
   if (error) throw error;
 }
 
+async function currentProfileId() {
+  const { data, error } = await supabase.auth.getUser();
+  if (error) throw error;
+  if (!data.user) throw new Error('Authentication required');
+  return data.user.id;
+}
+
+async function resultOf(query) {
+  const { data, error } = await query;
+  if (error) throw error;
+  return data;
+}
+
+export async function searchProfiles(username) {
+  const term = username.trim();
+  if (!term) return [];
+  const pattern = term.replace(/[\\_%]/g, '\\$&');
+  return resultOf(supabase.from('profiles').select('id, username, display_name')
+    .neq('id', await currentProfileId()).ilike('username', '%' + pattern + '%')
+    .order('username').limit(10));
+}
+
+const friendshipFields = 'id, requester_id, addressee_id, status, created_at, updated_at';
+
+export async function fetchFriendships() {
+  const me = await currentProfileId();
+  const groups = { friends: [], incoming: [], outgoing: [] };
+  const pageSize = 250;
+  for (let offset = 0; ; offset += pageSize) {
+    const rows = await resultOf(supabase.from('friendships')
+      .select(friendshipFields + ', requester:requester_id(id,username,display_name), addressee:addressee_id(id,username,display_name)')
+      .or('requester_id.eq.' + me + ',addressee_id.eq.' + me)
+      .order('updated_at', { ascending: false }).order('id')
+      .range(offset, offset + pageSize - 1));
+    for (const { requester, addressee, ...row } of rows) {
+      const sent = row.requester_id === me;
+      const group = row.status === 'accepted' ? 'friends' : sent ? 'outgoing' : 'incoming';
+      groups[group].push({ ...row, profile: sent ? addressee : requester });
+    }
+    if (rows.length < pageSize) return groups;
+  }
+}
+
+// RLS limits results to the caller's relationships.
+export async function getFriendshipStatus(userId) {
+  const me = await currentProfileId();
+  if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(userId)) throw new Error('Invalid profile UUID');
+  if (userId.toLowerCase() === me) return null;
+  return resultOf(supabase.from('friendships').select(friendshipFields)
+    .or('requester_id.eq.' + userId + ',addressee_id.eq.' + userId).maybeSingle());
+}
+
+export async function sendFriendRequest(userId) {
+  return resultOf(supabase.from('friendships').insert({
+    requester_id: await currentProfileId(), addressee_id: userId, status: 'pending'
+  }).select(friendshipFields).single());
+}
+
+export async function acceptFriendRequest(id) {
+  return resultOf(supabase.from('friendships').update({ status: 'accepted' })
+    .eq('id', id).eq('addressee_id', await currentProfileId()).eq('status', 'pending')
+    .select(friendshipFields).single());
+}
+
+async function deleteRelationship(id, participant) {
+  const me = await currentProfileId();
+  let query = supabase.from('friendships').delete().eq('id', id);
+  query = participant ? query.eq(participant, me).eq('status', 'pending')
+    : query.eq('status', 'accepted').or('requester_id.eq.' + me + ',addressee_id.eq.' + me);
+  return resultOf(query.select('id').single());
+}
+
+export const declineFriendRequest = id => deleteRelationship(id, 'addressee_id');
+export const cancelFriendRequest = id => deleteRelationship(id, 'requester_id');
+export const removeFriend = id => deleteRelationship(id);
+
+export function fetchFriendsTierlists(options = {}) {
+  return fetchFeedRows(supabase.rpc('friends_feed'), options);
+}
+
+export function fetchPublicTierlists(options) {
+  const source = supabase.from('tierlists');
+  return fetchFeedRows(source, options, true);
+}
+
 // Only request image URLs after choosing the four covers. Pasted images
 // can be large data URLs even when the rest of the item is tiny.
-export async function fetchPublicTierlists({ category, offset, limit, ids, indexOnly = false, signal }) {
+async function fetchFeedRows(source, { category = 'ALL', offset = 0, limit = 12, ids, indexOnly = false, signal }, publicOnly = false) {
   const fields = `
-    id, title, category,
+    id, title, category, visibility, created_at, user_id,
     profiles:user_id (username, display_name),
     tier_items (count),
     likes:tierlist_votes (count)
   `;
-  let query = supabase.from('tierlists')
+  let query = source
     .select(indexOnly ? fields : fields + ', candidates:tier_items(id, tier, position)')
-    .eq('is_public', true)
-    .or('visibility.eq.public,visibility.is.null')
     .eq('likes.vote', 1)
     .order('created_at', { ascending: false })
     .order('id', { ascending: false });
 
+  if (publicOnly) query = query.eq('is_public', true).or('visibility.eq.public,visibility.is.null');
   if (category !== 'ALL') query = query.eq('category', category);
   if (ids) query = query.in('id', ids);
   if (!indexOnly) query = query.not('candidates.image_url', 'is', null).neq('candidates.image_url', '');
@@ -90,10 +174,12 @@ export async function fetchLikedTierlists(userId) {
   return (data || []).map((row) => row.tierlists).filter(Boolean);
 }
 
-export async function createTierlist({ userId, title, category }) {
+export async function createTierlist({ userId, title, category, visibility }) {
   const { data, error } = await supabase
     .from('tierlists')
-    .insert({ user_id: userId, title: title.trim(), category })
+    .insert({ user_id: userId, title: title.trim(), category,
+      ...(visibility && { visibility, is_public: visibility === 'public', allow_comments: false })
+    })
     .select()
     .single();
 
