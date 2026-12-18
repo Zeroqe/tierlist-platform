@@ -1,3 +1,4 @@
+import { siteTitle } from './list-url.js';
 import { t } from '../i18n.js';
 import { appEl } from './store.js';
 import { escapeHtml, supportLink, tr } from './shared.js';
@@ -8,7 +9,7 @@ function getSiteBrandName() {
   if (host && host !== 'localhost' && host !== '127.0.0.1') {
     return host.replace(/^www\./i, '');
   }
-  const titlePart = (document.title || '').split('|')[0].trim();
+  const titlePart = siteTitle.split('|')[0].trim();
   return titlePart || 'tierlist.app';
 }
 

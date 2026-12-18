@@ -1,38 +1,31 @@
+import { navigateList } from './router.js';
 import { createFeedLoader, PAGE_SIZE } from './feed-data.js';
 import { t } from '../i18n.js';
 import { CATEGORIES, appEl, state, feedState } from './store.js';
 import { escapeHtml, tr, formatCategory } from './shared.js';
-import { openHowToUseModal } from './guide.js';
+import { draftLinks } from './drafts.js';
 import { openCreateTierlistModal } from './list-settings.js';
 import { buildTierlistCardsHtml, bindCardNavigation, cardSkeletons } from './cards.js';
 import { openMergeTierlistsModal } from './compare-and-group.js';
 
 /* ---------- FEED VIEW (#/) ---------- */
 export function renderFeedView() {
-  const hideOnboarding = localStorage.getItem('tl_hide_onboarding') === '1';
-
-  const onboardingHtml = hideOnboarding
-    ? ''
-    : `<div class="onboarding-banner" id="onboardingBanner">
-         <div class="onboarding-banner__content">
-           <div class="onboarding-banner__title">
-             <span>👋 ${tr('First time here?', 'Впервые на сайте?')}</span>
-             ${tr('Create your tier list or rank a friend’s list in 1 minute', 'Собери свой тир-лист или пройди список друга за 1 минуту')}
-           </div>
-           <div class="onboarding-banner__text">
-             ${tr(
-               'Auto-search covers, 1v1 Elo Duels, Pool Roulette, spoiler-free links, and Squad Merge for your whole group.',
-               'Автопоиск обложек, дуэли 1 на 1, рулетка из пула, ссылки без спойлеров и сводный тир-лист всей компании.'
-             )}
-           </div>
-         </div>
-         <div class="onboarding-banner__actions">
-           <button type="button" class="btn-hud" id="bannerOpenGuideBtn" style="border-color:#ccff00; color:#ccff00; min-height:38px; padding:6px 14px !important;">
-             📖 ${tr('Open Guide', 'Открыть инструкцию')}
-           </button>
-           <button type="button" class="onboarding-banner__close" id="bannerCloseBtn" title="${tr('Hide', 'Скрыть')}">✕</button>
-         </div>
-       </div>`;
+  const drafts = draftLinks();
+  const example = `
+    <section class="taste-demo">
+      <div>
+        <h2>${tr('Compare your taste with a friend', 'Сравни свой вкус с другом')}</h2>
+        <small>${tr('Example · Player 1 vs Player 2', 'Пример · Игрок 1 и Игрок 2')}</small>
+      </div>
+      <div class="taste-demo__scores">
+        <div><span>${tr('Shared top', 'Общий топ')}</span><strong>Portal 2</strong><b>S</b><b>S</b></div>
+        <div><span>${tr('Biggest clash', 'Главный спор')}</span><strong>Dark Souls</strong><b>S</b><b class="low">D</b></div>
+      </div>
+      <button class="btn-hud" id="tryList">${tr('Try on a list', 'Попробовать на топ-листе')}</button>
+    </section>
+    ${drafts.length ? `<div class="draft-links">${tr('Local drafts', 'Локальные черновики')}
+      ${drafts.map(list => `<a class="genre-chip" href="#/draft/${list.id}">${escapeHtml(list.title)}</a>`).join('')}
+    </div>` : ''}`;
 
   appEl.innerHTML = `
     <div class="section-head">
@@ -48,7 +41,7 @@ export function renderFeedView() {
       </div>
     </div>
 
-    ${onboardingHtml}
+    ${example}
 
     ${state.currentUser ? `<div class="friend-actions feed-switch">
       <button class="genre-chip is-active" data-stream="public" aria-pressed="true">${tr('Community', 'Общая лента')}</button>
@@ -84,11 +77,11 @@ export function renderFeedView() {
     </div>
   `;
 
-  document.getElementById('bannerOpenGuideBtn')?.addEventListener('click', openHowToUseModal);
-  document.getElementById('bannerCloseBtn')?.addEventListener('click', () => {
-    localStorage.setItem('tl_hide_onboarding', '1');
-    document.getElementById('onboardingBanner')?.remove();
-  });
+  let exampleId;
+  document.getElementById('tryList').onclick = () => {
+    if (exampleId) navigateList(exampleId);
+    else openCreateTierlistModal();
+  };
 
   document.getElementById('openSquadMergeFeedBtn')?.addEventListener('click', () => openMergeTierlistsModal());
   document.getElementById('createTierlistBtn')?.addEventListener('click', openCreateTierlistModal);
@@ -120,6 +113,10 @@ export function renderFeedView() {
     try {
       const { rows, hasMore } = await loadPage(feedState, offset, signal);
       if (signal.aborted || !grid.isConnected) return;
+      if (!friendsOnly && !offset) {
+        exampleId = rows.filter(row => row.tier_items[0]?.count >= 2)
+          .sort((a, b) => (b.likes[0]?.count || 0) - (a.likes[0]?.count || 0))[0]?.id;
+      }
       status.replaceChildren();
       if (!rows.length && !offset) {
         const message = feedState.search.trim() || feedState.category !== 'ALL'

@@ -1,4 +1,4 @@
-import { saveItemsOrder } from '../supabase.js';
+import { saveItemsOrder } from './drafts.js';
 import { t } from '../i18n.js';
 import { state } from './store.js';
 import { escapeHtml, tr, getCleanImageUrl, getThumbImageUrl, getListTiers } from './shared.js';

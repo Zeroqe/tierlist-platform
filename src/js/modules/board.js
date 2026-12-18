@@ -1,9 +1,11 @@
+import { setPageMetadata } from './list-url.js';
+import { isDraft, draftNotice, fetchTierlistDetails } from './drafts.js';
 import { cardSkeletons } from './cards.js';
-import { deleteTierlist, fetchTierlistDetails, toggleVote, addComment, deleteComment } from '../supabase.js';
+import { deleteTierlist, toggleVote, addComment, deleteComment } from '../supabase.js';
 import { t } from '../i18n.js';
 import { appEl, state } from './store.js';
 import { escapeHtml, tr, isTouchDevice, getListVisibility, getVisibilityBadgeHtml, getCleanListUrl, getNoSpoilerTemplateUrl, copyShareUrl, isItemContain, getCleanImageUrl, getThumbImageUrl, getListTiers, getContrastTextColor, formatCategory } from './shared.js';
-import { openAuthModal } from './auth.js';
+import { openAuthModal, saveDraftToProfile } from './auth.js';
 import { openListSettingsModal, cloneCurrentTierlist } from './list-settings.js';
 import { openRouletteModal, openDuelsModal } from './duels-and-roulette.js';
 import { openMergeTierlistsModal, openBoardStatsModal, openCompareModal } from './compare-and-group.js';
@@ -12,17 +14,20 @@ import { openItemViewModal } from './item-view.js';
 import { exportBoardToPng } from './export-png.js';
 import { bindDragAndDrop } from './drag-and-drop.js';
 
-/* ---------- SINGLE TIER LIST VIEW (#/list/:id) ---------- */
+/* ---------- SINGLE TIER LIST VIEW (/list/:id) ---------- */
 export async function loadAndRenderList(id, { autoCompareTargetId = null, isSpoilerFreeTemplate = false } = {}) {
+  const url = window.location.href;
   appEl.innerHTML = cardSkeletons();
   state.lastMoveSnapshot = null;
 
   try {
     const data = await fetchTierlistDetails(id);
+    if (window.location.href !== url) return;
     const visibility = getListVisibility(data.list);
     const isOwner = Boolean(state.currentUser && state.currentUser.id === data.list.user_id);
 
     if (visibility === 'private' && !isOwner) {
+      setPageMetadata();
       appEl.innerHTML = `
         <div class="section-head">
           <a href="#/" class="btn-hud">${t('backToFeed')}</a>
@@ -34,6 +39,7 @@ export async function loadAndRenderList(id, { autoCompareTargetId = null, isSpoi
       return;
     }
 
+    setPageMetadata(isDraft(id) ? null : data.list);
     const isSameList = state.activeListState?.list?.id === id;
     state.activeListState = {
       ...data,
@@ -47,6 +53,8 @@ export async function loadAndRenderList(id, { autoCompareTargetId = null, isSpoi
       openCompareModal(autoCompareTargetId);
     }
   } catch (err) {
+    if (window.location.href !== url) return;
+    setPageMetadata();
     appEl.innerHTML = `
       <div class="section-head">
         <a href="#/" class="btn-hud">${t('backToFeed')}</a>
@@ -94,7 +102,8 @@ export function renderListBoard() {
     spoilerFreeMode = false
   } = state.activeListState;
   const isOwner = Boolean(state.currentUser && state.currentUser.id === list.user_id);
-  const canEditBoard = isOwner && !spoilerFreeMode;
+  const guest = isDraft(list.id);
+  const canEditBoard = (guest || isOwner) && !spoilerFreeMode;
   const username = list.profiles?.username || 'user';
   const author = list.profiles?.display_name || username;
   const listTiers = getListTiers(list);
@@ -298,8 +307,8 @@ export function renderListBoard() {
             ${escapeHtml(list.title)}${visBadge}
           </h1>
           <span class="section-head__tag">
-            // ${escapeHtml(formatCategory(list.category))} • ${t('byAuthor')}
-            <a href="#/u/${encodeURIComponent(username)}" style="color:inherit; text-decoration:underline;">${escapeHtml(author)}</a>
+            // ${escapeHtml(formatCategory(list.category))} ${guest ? '' : `• ${t('byAuthor')}
+            <a href="#/u/${encodeURIComponent(username)}" style="color:inherit; text-decoration:underline;">${escapeHtml(author)}</a>`}
           </span>
         </div>
       </div>
@@ -312,7 +321,11 @@ export function renderListBoard() {
             )
             .join('')}
         </div>
-        <button type="button" class="btn-hud like-btn ${isLiked ? 'is-liked' : ''}" id="likeBtn">♥ ${likesCount}</button>
+        ${guest ? `
+          <button class="btn-hud" data-save-draft="private">${tr('Save to profile', 'Сохранить в профиль')}</button>
+          <button class="btn-hud" data-save-draft="public">${tr('Publish', 'Опубликовать')}</button>
+          <button class="btn-hud" data-save-draft="unlisted">🔗 ${tr('Share link', 'Поделиться ссылкой')}</button>
+        ` : `<button type="button" class="btn-hud like-btn ${isLiked ? 'is-liked' : ''}" id="likeBtn">♥ ${likesCount}</button>
         ${
           items.length && !spoilerFreeMode
             ? `<button type="button" class="btn-hud" id="compareListsBtn">🆚 ${tr('Compare', 'Сравнить')}</button>
@@ -326,19 +339,20 @@ export function renderListBoard() {
             ? `<button type="button" class="btn-hud" id="shareNoSpoilerBtn" style="border-color:rgba(0,229,255,0.45); color:#67e8f9;">🙈 ${tr('Blind Link', 'Без спойлеров')}</button>`
             : ''
         }
+`}
         ${!spoilerFreeMode ? `<button type="button" class="btn-hud" id="exportPngBtn">⬇ PNG</button>` : ''}
         ${
-          items.length
+          !guest && items.length
             ? `<button type="button" class="btn-hud" id="templateListBtn" style="border-color:rgba(204,255,0,0.6); color:#ccff00;">🎮 ${tr('Rank Yourself', 'Пройти самому')}</button>`
             : ''
         }
         ${
-          !spoilerFreeMode
+          !guest && !spoilerFreeMode
             ? `<button type="button" class="btn-hud" id="cloneListBtn">⧉ ${tr('Copy List', 'Копировать себе')}</button>`
             : ''
         }
         ${
-          canEditBoard
+          guest ? `<button class="btn-hud" id="addItemBtn">${t('addItemBtn')}</button>` : canEditBoard
             ? `<button type="button" class="btn-hud" id="listSettingsBtn">⚙ ${tr('Settings', 'Настройки')}</button>
                <button type="button" class="btn-hud" id="addItemBtn">${t('addItemBtn')}</button>
                <button type="button" class="btn-hud" id="deleteListBtn" style="border-color:#ff5c5c; color:#ff5c5c;">${t('deleteListBtn')}</button>`
@@ -347,6 +361,7 @@ export function renderListBoard() {
       </div>
     </div>
 
+    ${guest ? `<p class="draft-note" id="draftNotice" role="status">${draftNotice()}</p>` : ''}
     ${spoilerFreeBannerHtml}
     ${canEditBoard ? `<p class="drag-hint">${isTouchDevice() ? mobileHintText : t('dragHint')}</p>` : ''}
     ${genresBar}
@@ -409,6 +424,10 @@ export function renderListBoard() {
     });
   });
 
+  appEl.querySelectorAll('[data-save-draft]').forEach(btn => btn.addEventListener('click', () => {
+    if (state.currentUser) saveDraftToProfile(list.id, btn.dataset.saveDraft);
+    else openAuthModal('signin', btn.dataset.saveDraft);
+  }));
   document.getElementById('compareListsBtn')?.addEventListener('click', () => openCompareModal());
   document.getElementById('mergeWithThisBtn')?.addEventListener('click', () => openMergeTierlistsModal(list.id));
   document.getElementById('boardStatsBtn')?.addEventListener('click', openBoardStatsModal);

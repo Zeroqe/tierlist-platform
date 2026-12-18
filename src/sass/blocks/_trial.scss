@@ -1,0 +1,79 @@
+.taste-demo {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 1fr) auto;
+    align-items: center;
+    gap: 18px;
+    margin-bottom: 20px;
+    padding: 16px;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--border-strong);
+    background: linear-gradient(110deg, rgba(0, 229, 255, .08), transparent 60%), var(--bg-card);
+
+    h2 {
+        font: 700 20px/1.2 var(--font-display);
+        margin: 0 0 6px;
+    }
+
+    small, span { color: var(--text-secondary); }
+
+    &__scores {
+        display: grid;
+        gap: 6px;
+        font-size: 13px;
+
+        div {
+            display: grid;
+            grid-template-columns: 1fr 1fr 26px 26px;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 8px;
+            background: var(--bg-inset);
+            border-radius: var(--radius-md);
+        }
+
+        b {
+            color: var(--bg-page);
+            background: var(--accent-lime);
+            border-radius: var(--radius-sm);
+            text-align: center;
+            line-height: 26px;
+        }
+        .low { background: #ff7777; }
+    }
+
+    @media (max-width: 900px) {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+        padding: 12px;
+        .btn-hud { white-space: normal; min-width: 0; }
+    }
+
+    @media (max-width: 440px) {
+        &__scores div { grid-template-columns: 1fr 26px 26px; row-gap: 2px; }
+        span { grid-column: 1 / -1; }
+    }
+}
+
+.draft-note, .draft-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin: 0 0 16px;
+    color: var(--accent-cyan);
+    font-size: 14px;
+    overflow-wrap: anywhere;
+}
+
+.draft-links a, .section-head:has([data-save-draft]) .btn-hud {
+    white-space: normal;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+.section-head:has([data-save-draft]) {
+    > div { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+    @media (max-width: 480px) {
+        .btn-hud { flex: 1 1 130px; min-height: 44px; }
+    }
+}

@@ -1,4 +1,4 @@
-import { upsertTierItem, saveItemsOrder } from '../supabase.js';
+import { upsertTierItem, saveItemsOrder } from './drafts.js';
 import { t } from '../i18n.js';
 import { appEl, modalContentEl, state } from './store.js';
 import { escapeHtml, tr, isItemContain, getCleanImageUrl, applyImageFitTag, getThumbImageUrl, formatCssBgVar, getListTiers, getContrastTextColor } from './shared.js';

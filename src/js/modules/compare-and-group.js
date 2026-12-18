@@ -1,3 +1,4 @@
+import { navigateList } from './router.js';
 import { mountFriendPicker } from './friends.js';
 import { supabase, createTierlist, extractTierlistId, fetchTierlistForCompare } from '../supabase.js';
 import { t } from '../i18n.js';
@@ -52,7 +53,7 @@ export function openMergeTierlistsModal(initialListId = null) {
       <input
         type="text"
         id="mergeLinkInput"
-        placeholder="${tr('Paste tier list link (https://.../#/list/...)', 'Вставь ссылку на тир-лист друга...')}"
+        placeholder="${tr('Paste tier list link (https://.../list/...)', 'Вставь ссылку на тир-лист друга...')}"
         style="flex:1; min-width:0; padding:11px 14px; font-size:14px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.22); color:#fff;"
       />
       <button type="button" class="btn-hud" id="mergeAddBtn" style="flex-shrink:0;">
@@ -377,7 +378,7 @@ export function openMergeTierlistsModal(initialListId = null) {
           if (error) throw error;
 
           closeModal();
-          window.location.hash = `#/list/${newList.id}`;
+          navigateList(newList.id);
         } catch (err) {
           btn.disabled = false;
           statusEl.textContent = err.message;
@@ -524,7 +525,7 @@ export function openCompareModal(initialTargetId = null) {
           type="text"
           id="compareLinkInput"
           value="${escapeHtml(initialUrl)}"
-          placeholder="${tr('https://.../#/list/xxxxxxxx-xxxx-...', 'Вставь ссылку вида https://.../#/list/...')}"
+          placeholder="${tr('https://.../list/xxxxxxxx-xxxx-...', 'Вставь ссылку вида https://.../list/...')}"
           style="flex:1; min-width:0; padding:11px 14px; font-size:14px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.22); color:#fff;"
         />
         <button type="button" class="btn-hud" id="compareSubmitBtn" style="flex-shrink:0;">

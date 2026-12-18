@@ -1,3 +1,5 @@
+import { navigateList } from './router.js';
+import { startDraft } from './drafts.js';
 import { supabase, createTierlist, saveItemsOrder } from '../supabase.js';
 import { t } from '../i18n.js';
 import { EXTRA_TIER_COLORS, state } from './store.js';
@@ -8,10 +10,7 @@ import { loadAndRenderList } from './board.js';
 
 /* ---------- CREATE LIST MODAL ---------- */
 export function openCreateTierlistModal() {
-  if (!state.currentUser) {
-    openAuthModal('signin');
-    return;
-  }
+  const guest = !state.currentUser;
   const inputStyle =
     'padding:12px 14px; font-size:15px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff; width:100%;';
 
@@ -31,7 +30,7 @@ export function openCreateTierlistModal() {
           <option value="Other">${t('catOther')}</option>
         </select>
       </label>
-      <label style="display:flex; flex-direction:column; gap:6px; font-size:14px;">
+      ${guest ? `<small>${tr('Try it in this browser without signing in.', 'Можно начать без входа. Черновик останется в браузере.')}</small>` : `<label style="display:flex; flex-direction:column; gap:6px; font-size:14px;">
         <span>${tr('Access / Visibility', 'Доступ к тир-листу')}</span>
         <select name="visibility" style="${inputStyle}">
           <option value="public">🌐 ${tr('Public (visible to everyone in feed & profile)', 'Открытый (виден всем в общей ленте и профиле)')}</option>
@@ -39,7 +38,7 @@ export function openCreateTierlistModal() {
           <option value="friends">👥 ${tr('Friends only', 'Только для друзей')}</option>
           <option value="private">🔒 ${tr('Private (visible only to you)', 'Закрытый (виден только тебе)')}</option>
         </select>
-      </label>
+      </label>`}
       <div id="createError" style="color:#ff5c5c; font-size:14px;"></div>
       <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:4px;">
         <button type="submit" class="btn-hud">${t('createSubmit')}</button>
@@ -53,6 +52,11 @@ export function openCreateTierlistModal() {
     const fd = new FormData(e.currentTarget);
     const errEl = document.getElementById('createError');
     try {
+      if (guest) {
+        startDraft({ title: String(fd.get('title')).trim(), category: String(fd.get('category')) });
+        closeModal();
+        return;
+      }
       const created = await createTierlist({
         userId: state.currentUser.id,
         title: String(fd.get('title')),
@@ -61,7 +65,7 @@ export function openCreateTierlistModal() {
       });
 
       closeModal();
-      window.location.hash = `#/list/${created.id}`;
+      navigateList(created.id);
     } catch (err) {
       if (errEl) errEl.textContent = err.message;
     }
@@ -286,6 +290,11 @@ export function openListSettingsModal() {
 
 /* ---------- КЛОНИРОВАНИЕ ТИР-ЛИСТА (КОПИЯ ИЛИ ШАБЛОН «ПРОЙТИ САМОМУ») ---------- */
 export async function cloneCurrentTierlist(asBlankTemplate = false) {
+  if (!state.currentUser && asBlankTemplate && getListVisibility(state.activeListState.list) === 'public') {
+    const { list, items } = state.activeListState;
+    try { startDraft(list, items); } catch (error) { alert(error.message); }
+    return;
+  }
   if (!state.currentUser) {
     openAuthModal('signin');
     return;
@@ -330,7 +339,7 @@ export async function cloneCurrentTierlist(asBlankTemplate = false) {
       if (error) throw error;
     }
 
-    window.location.hash = `#/list/${newList.id}`;
+    navigateList(newList.id);
   } catch (err) {
     alert(err.message);
     if (triggerBtn) {

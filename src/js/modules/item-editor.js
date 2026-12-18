@@ -1,4 +1,4 @@
-import { fetchTierlistDetails, upsertTierItem, deleteTierItem } from '../supabase.js';
+import { fetchTierlistDetails, upsertTierItem, deleteTierItem } from './drafts.js';
 import { t } from '../i18n.js';
 import { searchMedia } from '../mediaSearch.js';
 import { state } from './store.js';

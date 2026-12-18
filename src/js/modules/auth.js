@@ -1,11 +1,12 @@
+import { isDraft, hasDraft, transferDraft } from './drafts.js';
 import { supabase, getCurrentUser, signInWithEmail, signUpWithEmail, signOut } from '../supabase.js';
 import { getLang, setLang, t } from '../i18n.js';
 import { headerControlsEl, headerSubtitleEl, state } from './store.js';
-import { escapeHtml, tr } from './shared.js';
+import { escapeHtml, tr, getCleanListUrl } from './shared.js';
 import { openHowToUseModal } from './guide.js';
 import { renderFooter } from './legal.js';
 import { openModal, closeModal } from './modal.js';
-import { route } from './router.js';
+import { navigateList, route } from './router.js';
 
 export async function syncCurrentUserProfile() {
   if (!state.currentUser) {
@@ -75,13 +76,56 @@ export function renderHeader() {
 }
 
 /* ---------- AUTH MODAL ---------- */
-export function openAuthModal(mode = 'signin') {
+const pendingKey = 'tl_pending_signup_draft';
+
+export async function saveDraftToProfile(id, visibility) {
+  openModal(`<p>${tr('Saving your draft…', 'Сохраняем черновик…')}</p>`);
+  try {
+    const savedId = await transferDraft(id, visibility);
+    closeModal();
+    navigateList(savedId, true);
+    if (visibility === 'unlisted') {
+      openModal(`<h2 class="modal__title">${tr('Share link', 'Поделиться ссылкой')}</h2>
+        <input class="feed-search" readonly value="${escapeHtml(getCleanListUrl(savedId))}">
+        <button class="btn-hud" id="copyDraftLink">${tr('Copy link', 'Копировать ссылку')}</button>`);
+      const btn = document.getElementById('copyDraftLink');
+      btn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(getCleanListUrl(savedId));
+          btn.textContent = tr('Copied!', 'Скопировано!');
+        } catch { btn.previousElementSibling.select(); }
+      };
+    }
+  } catch (error) {
+    closeModal();
+    alert(tr('Upload failed. Your local draft is still available. ', 'Не удалось перенести список. Черновик остался в браузере. ') + error.message);
+    route();
+  }
+}
+
+export async function resumeSignupDraft() {
+  const raw = localStorage.getItem(pendingKey);
+  if (!raw || !state.currentUser) return false;
+  let pending;
+  try { pending = JSON.parse(raw); } catch { return false; }
+  const { id, visibility, email } = pending || {};
+  if (email !== state.currentUser.email?.toLowerCase() || !isDraft(id)) return false;
+  localStorage.removeItem(pendingKey);
+  if (!hasDraft(id)) return false;
+  await saveDraftToProfile(id, visibility);
+  return true;
+}
+
+export function openAuthModal(mode = 'signin', visibility = 'private') {
+  const draftId = state.activeListState?.list?.id;
+  const guest = isDraft(draftId) && window.location.hash === '#/draft/' + draftId;
   const isSignUp = mode === 'signup';
   const inputStyle =
     'padding:12px 14px; font-size:15px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff; width:100%;';
 
   openModal(`
     <h2 class="modal__title" style="margin-bottom:18px;">${isSignUp ? t('authTitleSignUp') : t('authTitleSignIn')}</h2>
+    ${guest ? `<p class="draft-note">${tr('Sign in to save your list and compare with a friend', 'Войдите, чтобы сохранить список и сравнить с другом')}</p>` : ''}
     <form id="authForm" style="display:flex; flex-direction:column; gap:14px;">
       ${
         isSignUp
@@ -110,7 +154,7 @@ export function openAuthModal(mode = 'signin') {
   `);
 
   document.getElementById('switchAuthMode')?.addEventListener('click', () => {
-    openAuthModal(isSignUp ? 'signin' : 'signup');
+    openAuthModal(isSignUp ? 'signin' : 'signup', visibility);
   });
 
   document.getElementById('authForm')?.addEventListener('submit', async (e) => {
@@ -125,9 +169,19 @@ export function openAuthModal(mode = 'signin') {
       }
       state.currentUser = await getCurrentUser();
       await syncCurrentUserProfile();
+      if (guest && !state.currentUser) {
+        localStorage.setItem(pendingKey, JSON.stringify({
+          id: draftId, visibility, email: String(fd.get('email')).trim().toLowerCase()
+        }));
+        errEl.textContent = tr('Confirm your email to finish saving.', 'Подтверди почту, чтобы завершить сохранение.');
+        return;
+      }
       closeModal();
       renderHeader();
-      route();
+      if (guest) {
+        localStorage.removeItem(pendingKey);
+        await saveDraftToProfile(draftId, visibility);
+      } else if (!(await resumeSignupDraft())) route();
     } catch (err) {
       if (errEl) errEl.textContent = err.message;
     }

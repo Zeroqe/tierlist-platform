@@ -1,3 +1,4 @@
+import { listPath } from './list-url.js';
 import { getLang, t } from '../i18n.js';
 import { DEFAULT_TIERS } from './store.js';
 import { notifySaveStatus } from './undo.js';
@@ -46,7 +47,7 @@ export function getVisibilityBadgeHtml(visibility, extraStyle = '') {
 }
 
 export function getCleanListUrl(listId) {
-  return `${window.location.origin}${window.location.pathname}#/list/${listId}`;
+  return window.location.origin + listPath(listId);
 }
 
 export function getNoSpoilerTemplateUrl(listId) {

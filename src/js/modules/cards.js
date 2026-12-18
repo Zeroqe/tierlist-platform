@@ -1,3 +1,4 @@
+import { navigateList } from './router.js';
 import { t } from '../i18n.js';
 import { escapeHtml, getListVisibility, getVisibilityBadgeHtml, getThumbImageUrl, getListTiers, formatCategory, getListItemsCount } from './shared.js';
 
@@ -65,7 +66,7 @@ export function bindCardNavigation(container) {
   container.onclick = (event) => {
     const card = event.target.closest('[data-open-list]');
     if (!card || event.target.closest('[data-author-link]')) return;
-    window.location.hash = `#/list/${card.dataset.openList}`;
+    navigateList(card.dataset.openList);
   };
 }
 

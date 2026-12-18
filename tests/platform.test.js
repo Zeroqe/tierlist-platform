@@ -18,12 +18,25 @@ const toast = { classList: { remove() {} } };
 globalThis.document = {
   getElementById: id => ({ app, saveStatusToast: toast })[id],
 };
-Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => null } });
+const storage = new Map();
+Object.defineProperty(globalThis, 'localStorage', { value: {
+  getItem: key => storage.get(key) ?? null,
+  setItem: (key, value) => storage.set(key, value),
+  removeItem: key => storage.delete(key)
+} });
 const requests = [];
 let emptyFriends = false;
+let failUpload = false;
 globalThis.fetch = async (input, options) => {
   const { pathname, searchParams: params } = new URL(input);
-  requests.push({ pathname, params, method: options.method });
+  requests.push({ pathname, params, method: options.method, body: options.body });
+  if (pathname.endsWith('/tierlists') && ['POST', 'PATCH'].includes(options.method)) {
+    return Response.json({ id: 'uploaded' });
+  }
+  if (options.method === 'POST' && pathname.endsWith('/tier_items')) {
+    return failUpload ? Response.json({ message: 'Failed' }, { status: 400 }) : new Response(null, { status: 201 });
+  }
+  if (options.method === 'DELETE') return new Response(null, { status: 204 });
   if (pathname.endsWith('/rpc/friends_feed') && emptyFriends) return Response.json([]);
   if (options.method === 'PATCH') return new Response(null, { status: 204 });
   const ids = params.get('id')?.slice(4, -1).split(',').map(Number);
@@ -139,8 +152,54 @@ test('board retains contain fitting and lazy images', () => {
   assert.doesNotMatch(app.innerHTML, /--bg-url/);
 });
 
+test('guest ranking stays local, resumes and uploads only the selected draft', async t => {
+  const drafts = await import('../src/js/modules/drafts.js');
+  const { cloneCurrentTierlist } = await import('../src/js/modules/list-settings.js');
+  const before = requests.length;
+  const original = { list: { id: 'abcd', category: 'Games', title: 'Source', visibility: 'public' },
+    items: [{ id: 'old', title: 'Poster', image_url: 'pic#contain', tier: 'D', reason: 'spoiler' }] };
+  state.activeListState = original;
+  window.location = { hash: '' };
+  t.after(() => { state.currentUser = null; storage.clear(); failUpload = false; });
+  await cloneCurrentTierlist(true);
+  assert.equal(window.location.hash, '#/draft/draft-abcd');
+  const id = 'draft-abcd';
+  const board = await drafts.fetchTierlistDetails(id);
+  assert.equal(board.items[0].tier, 'UNRANKED');
+  assert.equal(board.items[0].reason, undefined);
+  state.activeListState = { ...board, selectedGenre: 'ALL' };
+  renderListBoard();
+  assert.match(app.innerHTML, /id="exportPngBtn"/);
+  assert.match(app.innerHTML, /data-save-draft="public"/);
+  assert.doesNotMatch(app.innerHTML, /id="likeBtn"/);
+  board.items[0].tier = 'S';
+  await drafts.saveItemsOrder(board.items);
+  drafts.startDraft(original.list, original.items);
+  assert.equal((await drafts.fetchTierlistDetails(id)).items[0].tier, 'S');
+  drafts.startDraft({ title: 'New', category: 'Games' });
+  const other = window.location.hash.split('/').pop();
+  await drafts.upsertTierItem({ tierlist_id: other, title: 'New card', tier: 'A', position: 1 });
+  assert.equal((await drafts.fetchTierlistDetails(other)).items.length, 1);
+  assert.equal(requests.length, before);
+  state.currentUser = { id: 'me' };
+  failUpload = true;
+  await assert.rejects(drafts.transferDraft(id, 'public'));
+  assert.equal(requests.at(-1).method, 'DELETE');
+  assert.ok(drafts.hasDraft(id));
+  failUpload = false;
+  assert.equal(await drafts.transferDraft(id, 'public'), 'uploaded');
+  assert.equal(JSON.parse(requests.at(-3).body).visibility, 'private');
+  const [card] = JSON.parse(requests.at(-2).body);
+  assert.equal(card.tier, 'S');
+  assert.equal(card.image_url, 'pic#contain');
+  assert.equal(card.tierlist_id, 'uploaded');
+  assert.equal(JSON.parse(requests.at(-1).body).is_public, true);
+  assert.ok(!drafts.hasDraft(id) && drafts.hasDraft(other));
+});
+
 test('mouse and touch flush the final move, save only changes and retain undo', async t => {
   const events = {};
+  const existingUpdates = requests.filter(r => r.method === 'PATCH').length;
   const classList = { add() {}, remove() {} };
   const card = {
     classList, isConnected: true, dataset: { itemId: '1' }, nextElementSibling: null,
@@ -184,7 +243,7 @@ test('mouse and touch flush the final move, save only changes and retain undo', 
   assert.equal(inserts, 1);
   assert.equal(state.lastMoveSnapshot[0].tier, 'S');
   assert.equal(state.activeListState.items[0].tier, 'A');
-  assert.equal(requests.filter(r => r.method === 'PATCH').length, 1);
+  assert.equal(requests.filter(r => r.method === 'PATCH').length - existingUpdates, 1);
 
   target.querySelector = () => zones[0];
   t.mock.method(globalThis, 'setTimeout', (callback, ms) => {
@@ -196,5 +255,5 @@ test('mouse and touch flush the final move, save only changes and retain undo', 
   assert.equal(blocked, true);
   assert.equal(state.lastMoveSnapshot[0].tier, 'A');
   assert.equal(state.activeListState.items[0].tier, 'S');
-  assert.equal(requests.filter(r => r.method === 'PATCH').length, 2);
+  assert.equal(requests.filter(r => r.method === 'PATCH').length - existingUpdates, 2);
 });

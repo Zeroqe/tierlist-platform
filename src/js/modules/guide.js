@@ -10,8 +10,8 @@ export function openHowToUseModal() {
         "Первая доска"
       ),
       tr(
-        "Sign in and click <b>+ New Tier List</b>. Give it a name like “Games of the year”, pick a category and choose who can see it.",
-        "Войди и нажми <b>+ Создать тир-лист</b>. Назови его, например, «Игры года», выбери категорию и реши, кто увидит список."
+        "Click <b>+ New Tier List</b> or <b>Rank Yourself</b> on a public list. Guests can rank and export PNGs without signing in. Your draft stays in this browser until you save it to your profile.",
+        "Нажми <b>+ Создать тир-лист</b> или <b>Пройти самому</b> в открытом списке. Расставлять карточки и скачивать PNG можно без входа. До сохранения в профиль черновик хранится в этом браузере."
       ),
       tr(
         "Click <b>+ Add Item</b>, search for “Portal” and pick a result. The editor fills in the title, cover and available genres. Save the card.",
