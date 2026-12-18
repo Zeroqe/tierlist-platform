@@ -1,4 +1,5 @@
 import { navigateList } from './router.js';
+import { isDraft } from './drafts.js';
 import { mountFriendPicker } from './friends.js';
 import { supabase, createTierlist, extractTierlistId, fetchTierlistForCompare } from '../supabase.js';
 import { t } from '../i18n.js';
@@ -500,6 +501,7 @@ export function openBoardStatsModal() {
 export function openCompareModal(initialTargetId = null) {
   const { list, items } = state.activeListState;
   const initialUrl = initialTargetId ? getCleanListUrl(initialTargetId) : '';
+  const local = isDraft(list.id);
 
   openModal(`
     <h2 class="modal__title" style="margin-bottom:6px;">🆚 ${tr('Compare Tier Lists', 'Сравнение тир-листов')}</h2>
@@ -515,9 +517,9 @@ export function openCompareModal(initialTargetId = null) {
         <span style="font-size:13px; color:#ccff00; font-weight:700;">
           ${tr('Friend’s tier list link or ID:', 'Ссылка на тир-лист друга (или ID):')}
         </span>
-        <button type="button" id="copyMyListForCompareBtn" style="background:none; border:none; color:#67e8f9; font-size:12px; font-weight:700; cursor:pointer; padding:0;">
+        ${local ? '' : `<button type="button" id="copyMyListForCompareBtn" style="background:none; border:none; color:#67e8f9; font-size:12px; font-weight:700; cursor:pointer; padding:0;">
           🔗 ${tr('Copy link to this list', 'Скопировать ссылку на мой список')}
-        </button>
+        </button>`}
       </div>
 
       <div class="compare-input-row">
@@ -686,9 +688,9 @@ export function openCompareModal(initialTargetId = null) {
             <strong>${escapeHtml(targetDetails.list.title)}</strong>
             <span style="color:#a1a1aa;">— @${escapeHtml(authorB)}</span>
           </div>
-          <button type="button" class="btn-hud" id="shareCompareResultBtn" style="min-height:32px; padding:4px 10px !important; font-size:12px !important;">
+          ${local ? '' : `<button type="button" class="btn-hud" id="shareCompareResultBtn" style="min-height:32px; padding:4px 10px !important; font-size:12px !important;">
             🔗 ${tr('Share Result', 'Ссылка на сравнение')}
-          </button>
+          </button>`}
         </div>
       `;
 

@@ -152,6 +152,32 @@ test('board retains contain fitting and lazy images', () => {
   assert.doesNotMatch(app.innerHTML, /--bg-url/);
 });
 
+test('demo uses the pinned board, detects ratings and starts all 15 games in the pool', async t => {
+  const { DEMO_LIST_ID, loadDemo } = await import('../src/js/modules/feed.js');
+  const { prepareDraft, fetchTierlistDetails } = await import('../src/js/modules/drafts.js');
+  assert.equal(DEMO_LIST_ID, '875183ea-e63a-4264-9574-8f68de173988');
+  const list = { id: DEMO_LIST_ID, title: 'Co-op', is_public: true, visibility: 'public' };
+  const items = Array.from({ length: 15 }, (_, i) => ({ title: 'Game ' + i, tier: 'UNRANKED' }));
+  const { supabase } = await import('../src/js/supabase.js');
+  t.mock.method(supabase.rest, 'fetch', async input => {
+    const url = new URL(input);
+    const cards = url.pathname.endsWith('/tier_items');
+    if (url.searchParams.get(cards ? 'tierlist_id' : 'id') !== 'eq.' + DEMO_LIST_ID) return Response.error();
+    return Response.json(cards ? items : list);
+  });
+  t.after(() => storage.clear());
+  assert.equal((await loadDemo()).template, false);
+  items[0].tier = 'S';
+  const demo = await loadDemo();
+  assert.equal(demo.template, true);
+  const draft = await fetchTierlistDetails(prepareDraft(demo.list, demo.items));
+  assert.equal(draft.items.length, 15);
+  assert.ok(draft.items.every(item => item.tier === 'UNRANKED'));
+  list.visibility = 'private';
+  assert.equal(await loadDemo(), null);
+  assert.equal(await loadDemo(''), null);
+});
+
 test('guest ranking stays local, resumes and uploads only the selected draft', async t => {
   const drafts = await import('../src/js/modules/drafts.js');
   const { cloneCurrentTierlist } = await import('../src/js/modules/list-settings.js');
@@ -167,8 +193,10 @@ test('guest ranking stays local, resumes and uploads only the selected draft', a
   const board = await drafts.fetchTierlistDetails(id);
   assert.equal(board.items[0].tier, 'UNRANKED');
   assert.equal(board.items[0].reason, undefined);
-  state.activeListState = { ...board, selectedGenre: 'ALL' };
+  assert.equal(board.list.compareSource, original.list.id);
+  state.activeListState = { ...board, selectedGenre: 'ALL', compareSource: board.list.compareSource };
   renderListBoard();
+  assert.match(app.innerHTML, /id="compareSourceBtn"/);
   assert.match(app.innerHTML, /id="exportPngBtn"/);
   assert.match(app.innerHTML, /data-save-draft="public"/);
   assert.doesNotMatch(app.innerHTML, /id="likeBtn"/);

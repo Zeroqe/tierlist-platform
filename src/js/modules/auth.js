@@ -1,4 +1,4 @@
-import { isDraft, hasDraft, transferDraft } from './drafts.js';
+import { isDraft, hasDraft, transferDraft, fetchTierlistDetails } from './drafts.js';
 import { supabase, getCurrentUser, signInWithEmail, signUpWithEmail, signOut } from '../supabase.js';
 import { getLang, setLang, t } from '../i18n.js';
 import { headerControlsEl, headerSubtitleEl, state } from './store.js';
@@ -81,9 +81,10 @@ const pendingKey = 'tl_pending_signup_draft';
 export async function saveDraftToProfile(id, visibility) {
   openModal(`<p>${tr('Saving your draft…', 'Сохраняем черновик…')}</p>`);
   try {
+    const { list: { compareSource } } = await fetchTierlistDetails(id);
     const savedId = await transferDraft(id, visibility);
     closeModal();
-    navigateList(savedId, true);
+    navigateList(savedId, true, { compareSource });
     if (visibility === 'unlisted') {
       openModal(`<h2 class="modal__title">${tr('Share link', 'Поделиться ссылкой')}</h2>
         <input class="feed-search" readonly value="${escapeHtml(getCleanListUrl(savedId))}">
@@ -118,7 +119,7 @@ export async function resumeSignupDraft() {
 
 export function openAuthModal(mode = 'signin', visibility = 'private') {
   const draftId = state.activeListState?.list?.id;
-  const guest = isDraft(draftId) && window.location.hash === '#/draft/' + draftId;
+  const guest = isDraft(draftId) && (window.location.hash === '#/draft/' + draftId || history.state?.draftId === draftId);
   const isSignUp = mode === 'signup';
   const inputStyle =
     'padding:12px 14px; font-size:15px; border-radius:8px; background:#12141c; border:1px solid rgba(255,255,255,0.2); color:#fff; width:100%;';

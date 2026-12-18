@@ -3,10 +3,24 @@ import { createFeedLoader, PAGE_SIZE } from './feed-data.js';
 import { t } from '../i18n.js';
 import { CATEGORIES, appEl, state, feedState } from './store.js';
 import { escapeHtml, tr, formatCategory } from './shared.js';
-import { draftLinks } from './drafts.js';
+import { draftLinks, prepareDraft } from './drafts.js';
+import { fetchTierlistForCompare } from '../supabase.js';
 import { openCreateTierlistModal } from './list-settings.js';
 import { buildTierlistCardsHtml, bindCardNavigation, cardSkeletons } from './cards.js';
 import { openMergeTierlistsModal } from './compare-and-group.js';
+
+export const DEMO_LIST_ID = '875183ea-e63a-4264-9574-8f68de173988';
+
+export async function loadDemo(id = DEMO_LIST_ID) {
+  if (!id) return null;
+  try {
+    const { list, items } = await fetchTierlistForCompare(id);
+    if (!list.is_public || list.visibility !== 'public' || !items.length) return null;
+    return { list, items, template: items.some(item => item.tier !== 'UNRANKED') };
+  } catch {
+    return null;
+  }
+}
 
 /* ---------- FEED VIEW (#/) ---------- */
 export function renderFeedView() {
@@ -78,9 +92,24 @@ export function renderFeedView() {
   `;
 
   let exampleId;
-  document.getElementById('tryList').onclick = () => {
-    if (exampleId) navigateList(exampleId);
-    else openCreateTierlistModal();
+  const tryList = document.getElementById('tryList');
+  tryList.onclick = async () => {
+    tryList.disabled = true;
+    try {
+      const demo = await loadDemo();
+      if (!tryList.isConnected) return;
+      if (!demo) {
+        if (exampleId) navigateList(exampleId);
+        else openCreateTierlistModal();
+        return;
+      }
+      const draftId = prepareDraft(demo.list, demo.items);
+      navigateList(demo.list.id, false, { draftId, template: demo.template });
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      tryList.disabled = false;
+    }
   };
 
   document.getElementById('openSquadMergeFeedBtn')?.addEventListener('click', () => openMergeTierlistsModal());
@@ -114,7 +143,7 @@ export function renderFeedView() {
       const { rows, hasMore } = await loadPage(feedState, offset, signal);
       if (signal.aborted || !grid.isConnected) return;
       if (!friendsOnly && !offset) {
-        exampleId = rows.filter(row => row.tier_items[0]?.count >= 2)
+        exampleId = rows.filter(row => row.id !== DEMO_LIST_ID && row.tier_items[0]?.count >= 2)
           .sort((a, b) => (b.likes[0]?.count || 0) - (a.likes[0]?.count || 0))[0]?.id;
       }
       status.replaceChildren();

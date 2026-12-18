@@ -15,7 +15,7 @@ import { exportBoardToPng } from './export-png.js';
 import { bindDragAndDrop } from './drag-and-drop.js';
 
 /* ---------- SINGLE TIER LIST VIEW (/list/:id) ---------- */
-export async function loadAndRenderList(id, { autoCompareTargetId = null, isSpoilerFreeTemplate = false } = {}) {
+export async function loadAndRenderList(id, { autoCompareTargetId = null, isSpoilerFreeTemplate = false, compareSource } = {}) {
   const url = window.location.href;
   appEl.innerHTML = cardSkeletons();
   state.lastMoveSnapshot = null;
@@ -43,6 +43,7 @@ export async function loadAndRenderList(id, { autoCompareTargetId = null, isSpoi
     const isSameList = state.activeListState?.list?.id === id;
     state.activeListState = {
       ...data,
+      compareSource: data.list.compareSource || compareSource || (isSameList && state.activeListState.compareSource),
       selectedGenre: isSameList ? state.activeListState.selectedGenre : 'ALL',
       boardSearch: isSameList ? state.activeListState.boardSearch || '' : '',
       spoilerFreeMode: Boolean(isSpoilerFreeTemplate && data.items.length > 0)
@@ -104,6 +105,7 @@ export function renderListBoard() {
   const isOwner = Boolean(state.currentUser && state.currentUser.id === list.user_id);
   const guest = isDraft(list.id);
   const canEditBoard = (guest || isOwner) && !spoilerFreeMode;
+  const compareSource = canEditBoard && state.activeListState.compareSource;
   const username = list.profiles?.username || 'user';
   const author = list.profiles?.display_name || username;
   const listTiers = getListTiers(list);
@@ -321,6 +323,7 @@ export function renderListBoard() {
             )
             .join('')}
         </div>
+        ${compareSource ? `<button class="btn-hud" id="compareSourceBtn">🆚 ${tr('Compare with author', 'Сравнить с автором')}</button>` : ''}
         ${guest ? `
           <button class="btn-hud" data-save-draft="private">${tr('Save to profile', 'Сохранить в профиль')}</button>
           <button class="btn-hud" data-save-draft="public">${tr('Publish', 'Опубликовать')}</button>
@@ -428,6 +431,7 @@ export function renderListBoard() {
     if (state.currentUser) saveDraftToProfile(list.id, btn.dataset.saveDraft);
     else openAuthModal('signin', btn.dataset.saveDraft);
   }));
+  document.getElementById('compareSourceBtn')?.addEventListener('click', () => openCompareModal(compareSource));
   document.getElementById('compareListsBtn')?.addEventListener('click', () => openCompareModal());
   document.getElementById('mergeWithThisBtn')?.addEventListener('click', () => openMergeTierlistsModal(list.id));
   document.getElementById('boardStatsBtn')?.addEventListener('click', openBoardStatsModal);

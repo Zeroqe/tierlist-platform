@@ -29,17 +29,28 @@ function persist({ list, items }) {
   }
 }
 
-export function startDraft({ id: source, title, category, tiers }, cards = []) {
+export function prepareDraft({ id: source, title, category, tiers }, cards = []) {
   const id = 'draft-' + (source || 'new-' + crypto.randomUUID());
+  const compareSource = source && cards.some(item => item.tier !== 'UNRANKED') ? source : undefined;
   if (!hasDraft(id)) {
-    const list = { id, title, category, tiers: tiers?.length ? tiers : DEFAULT_TIERS };
+    const list = { id, title, category, compareSource, tiers: tiers?.length ? tiers : DEFAULT_TIERS };
     const items = cards.map(({ title, image_url, genres }, i) => ({
       id: crypto.randomUUID(), tierlist_id: id, title, image_url, genres: genres || [],
       tier: 'UNRANKED', position: i + 1
     }));
     persist({ list, items });
+  } else if (source) {
+    const draft = read(id);
+    if (draft.list.compareSource !== compareSource) {
+      draft.list.compareSource = compareSource;
+      persist(draft);
+    }
   }
-  window.location.hash = '#/draft/' + id;
+  return id;
+}
+
+export function startDraft(list, cards) {
+  window.location.hash = '#/draft/' + prepareDraft(list, cards);
 }
 
 export function draftLinks() {

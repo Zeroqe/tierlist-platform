@@ -290,7 +290,7 @@ export function openListSettingsModal() {
 
 /* ---------- КЛОНИРОВАНИЕ ТИР-ЛИСТА (КОПИЯ ИЛИ ШАБЛОН «ПРОЙТИ САМОМУ») ---------- */
 export async function cloneCurrentTierlist(asBlankTemplate = false) {
-  if (!state.currentUser && asBlankTemplate && getListVisibility(state.activeListState.list) === 'public') {
+  if (!state.currentUser && asBlankTemplate && ['public', 'unlisted'].includes(getListVisibility(state.activeListState.list))) {
     const { list, items } = state.activeListState;
     try { startDraft(list, items); } catch (error) { alert(error.message); }
     return;
@@ -339,7 +339,8 @@ export async function cloneCurrentTierlist(asBlankTemplate = false) {
       if (error) throw error;
     }
 
-    navigateList(newList.id);
+    const compareSource = asBlankTemplate && items.some(item => item.tier !== 'UNRANKED') ? list.id : undefined;
+    navigateList(newList.id, false, { compareSource });
   } catch (err) {
     alert(err.message);
     if (triggerBtn) {
