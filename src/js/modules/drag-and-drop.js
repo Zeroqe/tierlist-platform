@@ -84,6 +84,11 @@ export function bindDragAndDrop(blockNextClick) {
     });
 
     state.activeListState.items = newOrderedItems.concat([...itemMap.values()]);
+    // Keep other empty rows compact after the first drop. Also handle
+    // returning the last ranked card to the pool on an existing board.
+    if (newOrderedItems.length && newOrderedItems.every(item => item.tier === 'UNRANKED')) {
+      appEl.querySelector('.board-view')?.classList.add('board-view--compact');
+    }
 
     if (updates.length) {
       notifySaveStatus('saving');

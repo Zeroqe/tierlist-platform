@@ -180,9 +180,16 @@ export function renderListBoard() {
     ? filteredItems
     : filteredItems.filter((i) => i.tier === 'UNRANKED');
   const totalUnranked = items.filter((i) => i.tier === 'UNRANKED').length;
+  // Filtering a ranked board must not turn it into a clean template.
+  const clean = items.length > 0 && (spoilerFreeMode || totalUnranked === items.length);
+  const poolHint = canEditBoard
+    ? tr('Drag cards into tiers or launch 1v1 Duels', 'Перетащи карточки в ряды или запусти дуэли 1 на 1')
+    : tr('Clean template — click "Rank Yourself" to sort cards or start 1v1 Duels',
+        'Чистый шаблон — нажми „Пройти самому“, чтобы расставить карточки или запустить дуэли 1 на 1');
   const showUnrankedPool = canEditBoard || unrankedItems.length > 0;
   const unrankedHtml = showUnrankedPool
     ? `<div class="unranked-pool ${poolSizeClass}">
+         ${unrankedItems.length || canEditBoard ? `<p class="pool-hint">${poolHint}</p>` : ''}
          <div class="unranked-pool__head">
            <span class="unranked-pool__title">
              ${
@@ -301,6 +308,7 @@ export function renderListBoard() {
   const isBoardFiltered = selectedGenre !== 'ALL' || Boolean(qBoard);
 
   appEl.innerHTML = `
+    <div class="board-view${clean ? ' board-view--compact' : ''}">
     <div class="section-head">
       <div class="section-head__left">
         <a href="#/" class="btn-hud">${t('backToFeed')}</a>
@@ -371,6 +379,7 @@ export function renderListBoard() {
     <div class="tier-board ${boardSizeClass}">${rowsHtml}</div>
     ${unrankedHtml}
     ${commentsSectionHtml}
+    </div>
   `;
 
   document.getElementById('bannerStartBlindBtn')?.addEventListener('click', () => cloneCurrentTierlist(true));

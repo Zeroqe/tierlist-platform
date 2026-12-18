@@ -152,6 +152,31 @@ test('board retains contain fitting and lazy images', () => {
   assert.doesNotMatch(app.innerHTML, /--bg-url/);
 });
 
+test('compact rows distinguish clean and blind boards from filtered or empty lists', () => {
+  const items = Array.from({ length: 15 }, (_, id) => ({ id, title: 'Game ' + id, tier: 'UNRANKED' }));
+  const board = { list: { id: 'list', title: 'Example' }, selectedGenre: 'ALL', votes: [], items };
+  state.activeListState = board;
+  renderListBoard();
+  assert.match(app.innerHTML, /board-view--compact/);
+  assert.match(app.innerHTML, /Clean template/);
+  assert.ok(app.innerHTML.indexOf('tier-board') < app.innerHTML.indexOf('unranked-pool'));
+  board.list.id = 'draft-abc';
+  renderListBoard();
+  assert.match(app.innerHTML, /Drag cards into tiers/);
+  items[0].tier = 'S';
+  board.boardSearch = 'Game 1';
+  renderListBoard();
+  assert.doesNotMatch(app.innerHTML, /board-view--compact/);
+  board.boardSearch = '';
+  board.spoilerFreeMode = true;
+  renderListBoard();
+  assert.match(app.innerHTML, /board-view--compact/);
+  assert.equal(app.innerHTML.match(/data-item-id=/g).length, 15);
+  board.items = [];
+  renderListBoard();
+  assert.doesNotMatch(app.innerHTML, /board-view--compact/);
+});
+
 test('demo uses the pinned board, detects ratings and starts all 15 games in the pool', async t => {
   const { DEMO_LIST_ID, loadDemo } = await import('../src/js/modules/feed.js');
   const { prepareDraft, fetchTierlistDetails } = await import('../src/js/modules/drafts.js');
